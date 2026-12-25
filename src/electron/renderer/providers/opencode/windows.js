@@ -6,7 +6,20 @@
   if (typeof module === 'object' && module.exports) module.exports = factory;
   if (root) (root.TokenMonitorProviderWindows ||= {}).opencode = factory;
 })(/** @type {any} */ (typeof window !== 'undefined' ? window : globalThis), /** @param {Record<string, any>} deps */ function createWindows(deps) {
-  const { windowForKind, isCreditsWindow, limitWindowNode, providerWindowLabel, creditsAmount, optionalFiniteNumber, formatLimitAmount, tagUsageItem } = deps;
+  const { windowForKind, isCreditsWindow, limitWindowNode, providerWindowLabel, creditsAmount, optionalFiniteNumber, formatLimitAmount, formatCompact, tagUsageItem } = deps;
+  const freeUsageView = deps.opencodeFreeUsageView
+    || (typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).TokenMonitorOpencodeFreeUsageView : null)
+    || (typeof require === 'function' ? require('./freeUsageView') : null);
+
+  /** @param {any} freeWindow @returns {any[]} */
+  function freeUsageDetailNodes(freeWindow) {
+    if (!freeUsageView || typeof freeUsageView.detailNodes !== 'function') return [];
+    return freeUsageView.detailNodes({
+      document: deps.document,
+      t: deps.t,
+      formatCompact
+    }, freeWindow);
+  }
 
   /** @param {any} provider @param {any} color @param {any} windows @returns {any} */ function renderWindows(provider, color, windows) {
     // Go reports session/weekly/monthly windows ($12/$30/$60); Zen reports a prepaid balance (and,
@@ -50,6 +63,27 @@
       tagUsageItem(node, 'credits', providerWindowLabel(provider, balanceWindow, 'Balance'));
       node.classList.add('limit-window-wide');
       windows.append(node);
+    }
+    // Free-plan accounts have no Go grant; the collector reports their Console
+    // usage as a metering-free `daily` window with a token count.
+    const freeWindow = (provider.windows || []).find(/** @param {any} window @returns {any} */
+      (window) => window.kind === 'daily' && window.label === 'Free usage') || null;
+    if (freeWindow) {
+      const tokens = optionalFiniteNumber(freeWindow.used);
+      const value = tokens !== null && typeof formatCompact === 'function'
+        ? `${formatCompact(tokens)} tokens`
+        : '';
+      const node = limitWindowNode(
+        providerWindowLabel(provider, freeWindow, 'Free usage'),
+        { ...freeWindow, showMeter: false },
+        color,
+        0.68,
+        value,
+        String(freeWindow.resetDescription || '').replace(/^Today\s*·\s*/, '')
+      );
+      node.classList.add('limit-window-wide');
+      windows.append(node);
+      for (const detail of freeUsageDetailNodes(freeWindow)) windows.append(detail);
     }
   }
 

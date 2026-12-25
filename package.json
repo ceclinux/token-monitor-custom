@@ -29,6 +29,8 @@
     "dist:mac:x64": "npm run ensure:tokscale -- --platform=darwin-x64 && electron-builder --config scripts/electron-builder.config.js --mac --x64 --publish never",
     "dist:mac:widget": "npm run ensure:tokscale -- --platform=darwin-arm64 && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_DISTRIBUTION=1 TOKEN_MONITOR_WIDGET_ARCH=arm64 npm run build:mac-widget && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_DISTRIBUTION=1 TOKEN_MONITOR_WIDGET_ARCH=arm64 node scripts/macos-packaging.js && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_DISTRIBUTION=1 TOKEN_MONITOR_WIDGET_ARCH=arm64 electron-builder --config scripts/electron-builder.config.js --mac --arm64 --publish never",
     "dist:mac:widget:x64": "npm run ensure:tokscale -- --platform=darwin-x64 && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_DISTRIBUTION=1 TOKEN_MONITOR_WIDGET_ARCH=x64 npm run build:mac-widget && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_DISTRIBUTION=1 TOKEN_MONITOR_WIDGET_ARCH=x64 node scripts/macos-packaging.js && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_DISTRIBUTION=1 TOKEN_MONITOR_WIDGET_ARCH=x64 electron-builder --config scripts/electron-builder.config.js --mac --x64 --publish never",
+    "dist:mac:widget:custom": "npm run ensure:tokscale -- --platform=darwin-arm64 && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_ARCH=arm64 TOKEN_MONITOR_LOCAL_DEVELOPMENT_SIGNING=1 npm run build:mac-widget && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_ARCH=arm64 TOKEN_MONITOR_LOCAL_DEVELOPMENT_SIGNING=1 node scripts/macos-packaging.js && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_ARCH=arm64 TOKEN_MONITOR_LOCAL_DEVELOPMENT_SIGNING=1 electron-builder --config scripts/electron-builder.config.js --mac --arm64 --publish never",
+    "dist:mac:widget:custom:x64": "npm run ensure:tokscale -- --platform=darwin-x64 && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_ARCH=x64 TOKEN_MONITOR_LOCAL_DEVELOPMENT_SIGNING=1 npm run build:mac-widget && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_ARCH=x64 TOKEN_MONITOR_LOCAL_DEVELOPMENT_SIGNING=1 node scripts/macos-packaging.js && TOKEN_MONITOR_WIDGET_ENABLED=1 TOKEN_MONITOR_WIDGET_ARCH=x64 TOKEN_MONITOR_LOCAL_DEVELOPMENT_SIGNING=1 electron-builder --config scripts/electron-builder.config.js --mac --x64 --publish never",
     "dist:win": "npm run ensure:tokscale -- --platform=win32-x64 && electron-builder --win --x64 --publish never",
     "dist:win:dir": "npm run ensure:tokscale -- --platform=win32-x64 && electron-builder --config scripts/electron-builder.windows.config.js --win dir --x64 --publish never",
     "dist:win:prepackaged": "electron-builder --prepackaged dist/win-unpacked --win nsis portable --x64 --publish never",
@@ -159,8 +161,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "Javis603",
-        "repo": "token-monitor"
+        "owner": "ceclinux",
+        "repo": "token-monitor-custom"
       }
     ]
   },

@@ -800,7 +800,8 @@ test('multi-account upcoming rows, email masking, key-first counting, ending lab
     const widget = createWidgetSubscriptions({
       ...widgetCtx, ...balanceDisplayApi, model, currentCurrency: () => 'USD', prefersReducedMotion: () => true,
       homeShell() { const module = new TestEl('section'); return { module, body: module }; },
-      openSubscriptionSheet: (...args) => opened.push(args)
+      openSubscriptionSheet: (...args) => opened.push(args),
+      serviceBackground: () => {}
     });
     const today = '2026-12-09';
     const widgetAccounts = widgetCtx.subscriptionDisplayAccounts();

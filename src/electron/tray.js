@@ -2,6 +2,9 @@
 
 const path = require('node:path');
 const {
+  TRAY_RESET_ALERT_ICON_ID,
+  expiringUnusedLimitProviders,
+  formatTrayResetAlertTooltip,
   formatTrayText,
   isBarsTrayIconMode,
   isGeneratedTrayIconMode,
@@ -229,6 +232,9 @@ function pickUsageTrayIconId(stats, contentMode = 'tokens', availableIconIds = [
 }
 
 function shouldUseTemplateTrayIcon(id, platform = process.platform, showProviderBadge = false) {
+  // The expiring-unused alert is a colored badge, not a monochrome glyph:
+  // macOS template tinting would flatten it to a single ink.
+  if (id === TRAY_RESET_ALERT_ICON_ID) return false;
   return platform === 'darwin' && (isGeneratedTrayIconMode(id) || !showProviderBadge);
 }
 
@@ -692,11 +698,14 @@ module.exports = {
   DARWIN_TRAY_ICON_HEIGHT,
   SYSTEM_UI_THEME_CONFIRM_MS,
   SYSTEM_UI_THEME_SETTLE_MS,
+  TRAY_RESET_ALERT_ICON_ID,
   buildTrayIcon,
   buildTrayMenuTemplate,
   createTray,
   parseWindowsSystemUsesLightTheme,
   watchSystemDarkUi,
+  expiringUnusedLimitProviders,
+  formatTrayResetAlertTooltip,
   formatTrayText,
   isBarsTrayIconMode,
   pickUsageTrayIconId,

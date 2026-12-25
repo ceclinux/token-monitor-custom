@@ -51,13 +51,15 @@
    * @param {(win:object) => boolean} deps.isCreditsWindow
    * @param {(account:Account, win:object) => number|null} deps.creditsAmount
    * @param {(value:number, currency:string) => string} deps.formatMoney
+   * @param {(node:HTMLElement, color:string|null, custom?:boolean) => void} deps.serviceBackground
    */
   function createWidgetSubscriptions(deps) {
     const {
       model, subscriptionApi, subscriptionText, subscriptionUi, currencyApi, tokenNumberAnimationApi,
       clientColors, t, currentLocale, currentCurrency, prefersReducedMotion, numberAnimation, homeShell,
       openSubscriptionSheet, subscriptionDisplayAccounts, subscriptionTile, subscriptionRowAccountLabel,
-      subscriptionRecordTitle, subscriptionCurrentPlan, isCreditsWindow, creditsAmount, formatMoney
+      subscriptionRecordTitle, subscriptionCurrentPlan, isCreditsWindow, creditsAmount, formatMoney,
+      serviceBackground
     } = deps;
     const endedOpen = new Set();
     let showEnded = false;
@@ -399,6 +401,7 @@
       const card = document.createElement('section');
       card.className = `subs-card subs-service${group.ended ? ' is-ended' : ''}`;
       card.dataset.key = group.key;
+      serviceBackground(card, subscriptionText.serviceColor(lead, clientColors), subscriptionApi.isCustomProvider(lead.provider));
       const head = document.createElement('div');
       head.className = 'subs-row subs-service-head';
       const facts = [];
