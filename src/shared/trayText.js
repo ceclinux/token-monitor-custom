@@ -19,6 +19,12 @@
 })(typeof window !== 'undefined' ? window : null, function createTrayText(currency, balanceDisplay, compactTokens, reasonixGuard) {
   const { formatCurrencyFromUsd } = currency;
   const BARS_TRAY_ICON_MODES = new Set(['bars', 'barsSession', 'barsWeekly', 'barsAllSessions']);
+  // A colored provider mark that takes over the tray while a quota is about to
+  // reset and has barely been used. Kept out of the selectable content modes:
+  // the tray shows it temporarily, then returns to the user's chosen display.
+  const TRAY_RESET_ALERT_ICON_ID = 'expiringUnusedAlert';
+  const RESET_ALERT_MIN_REMAINING_PERCENT = 90;
+  const RESET_ALERT_MAX_REMAINING_FRACTION = 0.2;
 
   function isBarsTrayIconMode(contentMode) {
     return BARS_TRAY_ICON_MODES.has(String(contentMode || ''));
@@ -433,6 +439,112 @@
     return picks.map((pick) => formatPercent(pick.percent)).filter(Boolean).join(' · ');
   }
 
+  // A reset window that has entered its final stretch (the same even-pace
+  // geometry the Home meter tick uses) while almost none of its quota was
+  // consumed: a reminder to use it before the reset wipes it.
+  function resetAlertWindowRemainingMs(window, nowMs = Date.now()) {
+    if (!window || window.showMeter === false) return null;
+    if (balanceDisplay.isCreditsWindow(window) || window.metric === 'credits') return null;
+    if (window.boundaryKind && window.boundaryKind !== 'reset') return null;
+    const minutes = Number(window.windowMinutes);
+    const resetMs = Date.parse(window.resetsAt || '');
+    const now = Number(nowMs);
+    if (!Number.isFinite(minutes) || minutes <= 0 || !Number.isFinite(resetMs) || !Number.isFinite(now)) return null;
+    const leftMs = resetMs - now;
+    const durationMs = minutes * 60_000;
+    if (leftMs <= 0 || leftMs > durationMs) return null;
+    return { leftMs, durationMs };
+  }
+
+  function expiringUnusedLimitProviders(stats, options = {}) {
+    const nowMs = Number.isFinite(options.nowMs) ? Number(options.nowMs) : Date.now();
+    const minRemaining = Number.isFinite(options.minRemainingPercent)
+      ? Number(options.minRemainingPercent)
+      : RESET_ALERT_MIN_REMAINING_PERCENT;
+    const maxFraction = Number.isFinite(options.maxRemainingFraction)
+      ? Number(options.maxRemainingFraction)
+      : RESET_ALERT_MAX_REMAINING_FRACTION;
+    const providers = Array.isArray(stats?.limits?.providers) ? stats.limits.providers : [];
+    const byId = new Map();
+    for (const provider of providers) {
+      const id = normalizedProviderId(provider?.provider);
+      if (!id) continue;
+      if (!byId.has(id)) byId.set(id, []);
+      byId.get(id).push(provider);
+    }
+    const alerts = [];
+    for (const id of configuredProviderOrder(providers, options)) {
+      let pick = null;
+      for (const provider of byId.get(id) || []) {
+        if (provider?.status !== 'ok' || provider?.stale) continue;
+        for (const window of provider.windows || []) {
+          const remaining = remainingPercent(window, provider);
+          if (remaining === null || remaining < minRemaining) continue;
+          const timing = resetAlertWindowRemainingMs(window, nowMs);
+          if (!timing || timing.leftMs / timing.durationMs > maxFraction) continue;
+          if (!pick || timing.leftMs < pick.leftMs) {
+            pick = {
+              provider: id,
+              providerRecord: provider,
+              window,
+              kind: String(window?.kind || '').trim().toLowerCase(),
+              label: String(window?.label || '').trim(),
+              remainingPercent: remaining,
+              resetsAt: window?.resetsAt || '',
+              windowMinutes: Number(window?.windowMinutes) || null,
+              leftMs: timing.leftMs,
+              minutesLeft: Math.max(1, Math.ceil(timing.leftMs / 60_000)),
+              remainingFraction: timing.leftMs / timing.durationMs
+            };
+          }
+        }
+      }
+      if (pick) alerts.push(pick);
+    }
+    return alerts.sort((left, right) => left.leftMs - right.leftMs);
+  }
+
+  function formatAlertDuration(minutes) {
+    const total = Math.max(1, Math.round(Number(minutes) || 0));
+    if (total < 60) return `${total}m`;
+    const hours = Math.floor(total / 60);
+    const mins = total % 60;
+    if (hours < 24) return mins ? `${hours}h ${mins}m` : `${hours}h`;
+    const days = Math.floor(hours / 24);
+    const rest = hours % 24;
+    return rest ? `${days}d ${rest}h` : `${days}d`;
+  }
+
+  const RESET_ALERT_PROVIDER_LABELS = {
+    antigravity: 'Antigravity',
+    codex: 'Codex',
+    opencode: 'OpenCode',
+    workbuddy: 'WorkBuddy',
+    claude: 'Claude',
+    cursor: 'Cursor',
+    copilot: 'Copilot',
+    zed: 'Zed',
+    kimi: 'Kimi',
+    grok: 'Grok',
+    mimo: 'MiMo',
+    zai: 'Z.ai'
+  };
+
+  function formatTrayResetAlertTooltip(alerts) {
+    if (!Array.isArray(alerts) || alerts.length === 0) return '';
+    const parts = alerts.map((alert) => {
+      const id = normalizedProviderId(alert?.provider);
+      const name = RESET_ALERT_PROVIDER_LABELS[id] || id || 'Quota';
+      const kind = String(alert?.kind || '').trim();
+      const label = String(alert?.label || '').trim();
+      const scope = label && label.toLowerCase() !== kind && label.toLowerCase() !== id ? `${label}` : kind;
+      const heading = scope ? `${name} ${scope}` : name;
+      const used = Math.max(0, Math.round(100 - Number(alert?.remainingPercent || 0)));
+      return `${heading} (${used}% used, resets in ${formatAlertDuration(alert?.minutesLeft)})`;
+    });
+    return `Resets soon, barely used — ${parts.join(' · ')}`;
+  }
+
   function formatTrayText(stats, contentMode = 'tokens', currencyCode = 'USD', options = {}) {
     if (contentMode === 'icon' || contentMode === 'liveTokenRate' || contentMode === 'custom') return '';
     if (contentMode === 'limitsAllSessions') return formatConfiguredSessionLimits(stats, options);
@@ -455,13 +567,17 @@
   }
 
   return {
+    TRAY_RESET_ALERT_ICON_ID,
     compactLimitSelection,
     remainingPercent,
+    expiringUnusedLimitProviders,
     formatCompactNumber,
+    formatTrayResetAlertTooltip,
     formatConfiguredSessionLimits,
     formatTrayText,
     isBarsTrayIconMode,
     isGeneratedTrayIconMode,
+    resetAlertWindowRemainingMs,
     pickConfiguredLimitProviders,
     pickConfiguredSessionLimits,
     pickLimitProviderByKindPriority,

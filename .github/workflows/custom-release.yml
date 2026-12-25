@@ -1,0 +1,353 @@
+name: Custom macOS Release
+
+on:
+  schedule:
+    # Check upstream every six hours; a scheduled run builds only after main moved.
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: custom-release-main
+  cancel-in-progress: false
+
+env:
+  NODE_24_VERSION: '^24.24.0'
+  UPSTREAM_REPOSITORY: Javis603/token-monitor
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_build: ${{ steps.plan.outputs.should_build }}
+      sha: ${{ steps.plan.outputs.sha }}
+      short_sha: ${{ steps.plan.outputs.short_sha }}
+      version: ${{ steps.plan.outputs.version }}
+      upstream_sha: ${{ steps.plan.outputs.upstream_sha }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Configure git
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPOSITORY}.git"
+
+      - name: Fetch upstream and rebase local customizations
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags upstream main
+          upstream_sha=$(git rev-parse upstream/main)
+          echo "upstream_sha=${upstream_sha}" >> "$GITHUB_OUTPUT"
+          base=$(git merge-base HEAD upstream/main)
+          if [ "$base" = "$upstream_sha" ]; then
+            echo "Upstream main is already contained in the local branch."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          run_rebase() {
+            if git rebase upstream/main > "$RUNNER_TEMP/rebase.log" 2>&1; then
+              return 0
+            fi
+            while true; do
+              conflicts=$(git diff --name-only --diff-filter=U || true)
+              if [ -z "$conflicts" ]; then
+                return 1
+              fi
+              unexpected=$(printf '%s\n' "$conflicts" | grep -v -E '^(src/shared/hubBuildRegistry\.json|worker/src/shared/hubBuildRegistry\.json)$' || true)
+              if [ -n "$unexpected" ]; then
+                return 1
+              fi
+              echo "Auto-resolving generated Hub build registry conflict and regenerating manifests."
+              git checkout --ours -- src/shared/hubBuildRegistry.json worker/src/shared/hubBuildRegistry.json
+              git add src/shared/hubBuildRegistry.json worker/src/shared/hubBuildRegistry.json
+              if GIT_EDITOR=true git rebase --continue >> "$RUNNER_TEMP/rebase.log" 2>&1; then
+                break
+              fi
+            done
+            node scripts/update-hub-build.js >> "$RUNNER_TEMP/rebase.log" 2>&1
+            node scripts/sync-worker-shared.js >> "$RUNNER_TEMP/rebase.log" 2>&1
+            if ! git diff --quiet -- src/shared/hubBuildRegistry.json worker/src/shared/hubBuildRegistry.json; then
+              git add src/shared/hubBuildRegistry.json worker/src/shared/hubBuildRegistry.json
+              git commit --amend --no-edit >> "$RUNNER_TEMP/rebase.log" 2>&1
+            fi
+            return 0
+          }
+
+          echo "Rebasing local customizations onto upstream ${upstream_sha}"
+          if run_rebase; then
+            git push --force-with-lease origin HEAD:main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+              --search '"Automatic upstream rebase conflict" in:title' \
+              --json number --jq '.[0].number // empty')
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --repo "$GITHUB_REPOSITORY" \
+                --comment "Resolved automatically by [run #${GITHUB_RUN_ID}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+            fi
+            exit 0
+          fi
+
+          echo "::error::Automatic rebase onto upstream failed; manual conflict resolution is required."
+          conflicts=$(git diff --name-only --diff-filter=U || true)
+          git rebase --abort || true
+          {
+            echo "Automatic rebase of \`main\` onto upstream \`${UPSTREAM_REPOSITORY}@${upstream_sha}\` failed."
+            echo
+            echo "Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo "### Conflicting files"
+            echo
+            if [ -n "$conflicts" ]; then
+              printf '%s\n' "$conflicts" | sed 's/^/- `/' | sed 's/$/`/'
+            else
+              echo "- (no unmerged paths reported)"
+            fi
+            echo
+            echo "### Rebase output"
+            echo
+            echo '```text'
+            tail -n 120 "$RUNNER_TEMP/rebase.log" || true
+            echo '```'
+          } > "$RUNNER_TEMP/conflict-issue.md"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search '"Automatic upstream rebase conflict" in:title' \
+            --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/conflict-issue.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "Automatic upstream rebase conflict" \
+              --body-file "$RUNNER_TEMP/conflict-issue.md"
+          fi
+          exit 1
+
+      - name: Plan build
+        id: plan
+        env:
+          UPSTREAM_CHANGED: ${{ steps.sync.outputs.changed }}
+          UPSTREAM_SHA: ${{ steps.sync.outputs.upstream_sha }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          short_sha=$(git rev-parse --short=8 HEAD)
+          version=$(node -p "require('./package.json').version")
+          {
+            echo "sha=${sha}"
+            echo "short_sha=${short_sha}"
+            echo "version=${version}"
+            echo "upstream_sha=${UPSTREAM_SHA}"
+          } >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] || [ "$UPSTREAM_CHANGED" = "true" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Upstream unchanged; skipping build. Dispatch this workflow to force a build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: ${{ env.NODE_24_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  build:
+    needs: [prepare, test]
+    if: needs.prepare.outputs.should_build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26-intel
+            arch: x64
+            artifact: token-monitor-custom-mac-x64
+          - os: macos-26
+            arch: arm64
+            artifact: token-monitor-custom-mac-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      TOKEN_MONITOR_APP_GROUP: group.com.example.tokenmonitor
+      TOKEN_MONITOR_WIDGET_BUNDLE_ID: com.example.tokenmonitor.widget
+      TOKEN_MONITOR_WIDGET_ARCH: ${{ matrix.arch }}
+      TOKEN_MONITOR_LOCAL_DEVELOPMENT_SIGNING: '1'
+      CSC_FOR_PULL_REQUEST: 'true'
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: ${{ env.NODE_24_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Ensure vendored tokscale
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "ensure:tokscale attempt ${attempt}"
+            if perl -e 'alarm shift @ARGV; exec @ARGV' 120 \
+              npm run ensure:tokscale -- --platform=darwin-${{ matrix.arch }}; then
+              exit 0
+            fi
+            echo "::warning::ensure:tokscale attempt ${attempt} failed or timed out"
+            sleep 3
+          done
+          exit 1
+      - name: Build Widget
+        timeout-minutes: 15
+        env:
+          TOKEN_MONITOR_WIDGET_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          echo "xcode-select: $(xcode-select -p)"
+          perl -e 'alarm shift @ARGV; exec @ARGV' 60 xcodebuild -version
+          perl -e 'alarm shift @ARGV; exec @ARGV' 780 npm run build:mac-widget
+      - name: Prepare macOS packaging
+        timeout-minutes: 5
+        env:
+          TOKEN_MONITOR_WIDGET_ENABLED: '1'
+        run: perl -e 'alarm shift @ARGV; exec @ARGV' 240 node scripts/macos-packaging.js
+      - name: Package ad-hoc signed macOS app
+        timeout-minutes: 15
+        env:
+          TOKEN_MONITOR_WIDGET_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          perl -e 'alarm shift @ARGV; exec @ARGV' 780 \
+            ./node_modules/.bin/electron-builder --config scripts/electron-builder.config.js --mac --${{ matrix.arch }} --publish never
+      - name: Verify macOS app and artifacts
+        env:
+          TOKEN_MONITOR_WIDGET_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          app_path=$(find dist -maxdepth 2 -name '*.app' -print -quit)
+          if [ -z "$app_path" ]; then
+            echo "::error::No .app bundle found under dist/"
+            exit 1
+          fi
+          npm run verify:mac:widget-app -- "$app_path"
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          actual_arch=$(lipo -archs "$app_path/Contents/MacOS/Token Monitor")
+          echo "App architecture: ${actual_arch}"
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            [[ "$actual_arch" == *x86_64* ]]
+          else
+            [[ "$actual_arch" == *arm64* ]]
+          fi
+          dmg=$(find dist -maxdepth 1 -name '*.dmg' -print -quit)
+          zip=$(find dist -maxdepth 1 -name '*.zip' -print -quit)
+          test -n "$dmg"
+          test -n "$zip"
+          (
+            cd dist
+            shasum -a 256 "$(basename "$dmg")" "$(basename "$zip")" > "SHA256SUMS-${{ matrix.arch }}.txt"
+            cat "SHA256SUMS-${{ matrix.arch }}.txt"
+          )
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/SHA256SUMS-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [prepare, test, build]
+    if: needs.prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: artifacts
+          pattern: token-monitor-custom-mac-*
+
+      - name: Stage release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          while IFS= read -r -d '' file; do
+            name=$(basename "$file")
+            case "$name" in
+              *.dmg|*.zip|SHA256SUMS-*.txt) ;;
+              *) continue ;;
+            esac
+            if [ -e "release-artifacts/${name}" ]; then
+              echo "duplicate release artifact: ${name}" >&2
+              exit 1
+            fi
+            cp "$file" "release-artifacts/${name}"
+          done < <(find artifacts -type f -print0)
+          (
+            cd release-artifacts
+            sha256sum *.dmg *.zip > SHA256SUMS.txt
+          )
+          ls -lh release-artifacts
+
+      - name: Create custom release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHORT_SHA: ${{ needs.prepare.outputs.short_sha }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
+        run: |
+          set -euo pipefail
+          tag="custom-v${VERSION}-${SHORT_SHA}"
+          cat > release-notes.md <<EOF
+          Personal macOS build of Token Monitor **v${VERSION}** with the local customizations preserved.
+
+          - Built from upstream commit [\`${UPSTREAM_SHA:0:8}\`](https://github.com/${UPSTREAM_REPOSITORY}/commit/${UPSTREAM_SHA}) plus the local customization commit [\`${SHA:0:8}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${SHA}).
+          - Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          - These builds are ad-hoc signed, not notarized. On first launch, right-click the app and choose **Open**, or run:
+            \`xattr -dr com.apple.quarantine "/Applications/Token Monitor.app"\`
+
+          Assets:
+          - \`Token-Monitor-${VERSION}-x64.dmg\` / \`.zip\` (Intel Mac)
+          - \`Token-Monitor-${VERSION}-arm64.dmg\` / \`.zip\` (Apple Silicon)
+          - \`SHA256SUMS.txt\`
+          EOF
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Replacing existing release ${tag} for this commit."
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          fi
+          gh release create "$tag" release-artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "Custom v${VERSION} (${SHORT_SHA})" \
+            --notes-file release-notes.md \
+            --latest

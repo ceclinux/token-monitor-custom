@@ -14,6 +14,7 @@ const WORKBUDDY_DEFAULT_ENDPOINT = 'https://copilot.tencent.com';
 const WORKBUDDY_AI_ENDPOINT = 'https://www.workbuddy.ai';
 const WORKBUDDY_PERSONAL_PATH = '/v2/billing/meter/get-user-resource';
 const WORKBUDDY_ENTERPRISE_PATH = '/v2/billing/meter/get-enterprise-user-usage';
+const WORKBUDDY_CHECKIN_STATUS_PATH = '/v2/billing/meter/checkin-activity-status';
 const WORKBUDDY_PRODUCT_CODE = 'p_tcaca';
 const WORKBUDDY_PACKAGE_VALID = 0;
 const WORKBUDDY_PACKAGE_EXHAUSTED = 3;
@@ -149,6 +150,22 @@ function billingTimeMs(value) {
   return time > 0 ? time : null;
 }
 
+// The moment a WorkBuddy credit package stops being spendable. Prefer the
+// explicit deduction deadline; older payloads only carry the display cycle end
+// in Beijing time. A missing/expired deadline simply leaves the package out of
+// the expiry breakdown.
+function workbuddyResourceExpiry(resource) {
+  const direct = pickValue(resource, [
+    'DeductionEndTime', 'deductionEndTime', 'ExpiredTime', 'expiredTime', 'ExpireTime', 'expireTime'
+  ]);
+  if (direct !== null) return toIso(direct);
+  const cycle = pickValue(resource, ['CycleEndTime', 'cycleEndTime']);
+  if (cycle === null) return null;
+  const text = String(cycle).trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(text)) return toIso(`${text.replace(' ', 'T')}+08:00`);
+  return toIso(cycle);
+}
+
 // The cycle end comes last: a recurring package outlives its current cycle.
 function packageEndMs(resource) {
   for (const key of ['PackageEndTime', 'DeductionEndTime', 'ExpiredTime', 'CycleEndTime']) {
@@ -166,6 +183,7 @@ function parsePersonalUsage(body, now = Date.now()) {
   let validResources = 0;
   let candidateResources = 0;
   const accountId = resources.map(accountIdentity).find(Boolean) || '';
+  const expirations = [];
 
   for (const resource of resources) {
     if (!resource || typeof resource !== 'object') {
@@ -200,6 +218,12 @@ function parsePersonalUsage(body, now = Date.now()) {
     remaining += safeRemaining;
     used += safeUsed;
     validResources += 1;
+    if (safeRemaining > 0) {
+      const expiresAt = workbuddyResourceExpiry(resource);
+      if (expiresAt && Date.parse(expiresAt) > now) {
+        expirations.push({ amount: safeRemaining, currency: 'CREDITS', expiresAt });
+      }
+    }
   }
 
   // Returning a partial aggregate is worse than returning no snapshot: the
@@ -210,9 +234,10 @@ function parsePersonalUsage(body, now = Date.now()) {
   }
 
   if (validResources === 0) {
-    return { used: 0, limit: 0, remaining: 0, resetsAt: null, resourceCount: 0, accountId, window: null };
+    return { used: 0, limit: 0, remaining: 0, resetsAt: null, resourceCount: 0, accountId, expiresAt: null, tranches: [], window: null };
   }
 
+  expirations.sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt) || b.amount - a.amount);
   const usedPercent = limit > 0 ? (used / limit) * 100 : null;
   return {
     used,
@@ -221,6 +246,8 @@ function parsePersonalUsage(body, now = Date.now()) {
     resetsAt: null,
     resourceCount: validResources,
     accountId,
+    expiresAt: expirations[0]?.expiresAt || null,
+    tranches: expirations,
     window: {
       kind: 'billing',
       label: 'Credits',
@@ -401,6 +428,44 @@ function workbuddyBillingPaths(realm, enterprise = false) {
   return realm === 'ai' ? [path.slice(3), path] : [path];
 }
 
+function workbuddyCheckinPaths(realm) {
+  // The desktop client calls the versioned path directly; AI hosts also expose
+  // the same route without the `/v2` prefix as their billing fallback.
+  return realm === 'ai'
+    ? [WORKBUDDY_CHECKIN_STATUS_PATH, WORKBUDDY_CHECKIN_STATUS_PATH.slice(3)]
+    : [WORKBUDDY_CHECKIN_STATUS_PATH];
+}
+
+// WorkBuddy's daily check-in turns over at 00:00 Beijing time (UTC+8), the
+// same boundary the activity window and desktop client use.
+function nextWorkbuddyCheckinResetMs(nowMs = Date.now()) {
+  const now = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+  const offsetMs = 8 * 60 * 60 * 1000;
+  const dayMs = 24 * 60 * 60 * 1000;
+  return (Math.floor((now + offsetMs) / dayMs) + 1) * dayMs - offsetMs;
+}
+
+// Only an active, unclaimed day is a reminder. Claimed days and inactive
+// campaigns yield null so nothing is drawn or synced for them.
+function parseWorkbuddyCheckin(body, nowMs = Date.now()) {
+  if (!body || typeof body !== 'object') return null;
+  const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : body;
+  if (data.active !== true || data.today_checked_in !== false) return null;
+  const credits = numberOrNull(pickValue(data, [
+    'today_credit', 'todayCredit', 'daily_credit', 'dailyCredit'
+  ]));
+  const streak = numberOrNull(pickValue(data, ['streak_days', 'streakDays']));
+  const cumulative = numberOrNull(pickValue(data, ['cumulative_days', 'cumulativeDays']));
+  return {
+    active: true,
+    todayCheckedIn: false,
+    ...(credits !== null && credits >= 0 ? { credits } : {}),
+    ...(streak !== null && streak >= 0 ? { streakDays: Math.floor(streak) } : {}),
+    ...(cumulative !== null && cumulative >= 0 ? { cumulativeDays: Math.floor(cumulative) } : {}),
+    resetsAt: new Date(nextWorkbuddyCheckinResetMs(nowMs)).toISOString()
+  };
+}
+
 // Domains are header metadata only. A contradictory realm is refused before
 // dispatch, and no domain ever selects an arbitrary billing host.
 function workbuddyDomainMatchesRealm(domain, realm) {
@@ -501,6 +566,25 @@ async function fetchWorkbuddyAccount(options, deps, account = null, managed = fa
           }
         }
       };
+      const requestCheckin = async () => {
+        const token = cleanSecret(credential?.accessToken);
+        const credentialDomain = cleanSecret(credential?.domain) || domain;
+        if (managed && !token) throw Object.assign(new Error('WorkBuddy managed credential is missing'), { status: 'notConfigured' });
+        if (!workbuddyDomainMatchesRealm(credentialDomain, realm)) {
+          throw Object.assign(new Error('WorkBuddy credential realm mismatch'), { status: 'unavailable' });
+        }
+        const headers = useLocalApp ? requestHeaders('', '', '', '', '', '')
+          : requestHeaders(token, userId, enterpriseId, workbuddyLocale(env, options), credentialDomain, departmentInfo);
+        const init = { method: 'POST', redirect: 'error', credentials: 'omit', headers, body: '{}' };
+        const endpoint = realm === 'ai' ? WORKBUDDY_AI_ENDPOINT : WORKBUDDY_DEFAULT_ENDPOINT;
+        const paths = workbuddyCheckinPaths(realm);
+        for (let index = 0; index < paths.length; index += 1) {
+          try { return await fetchJson(`${endpoint}${paths[index]}`, init, requestDeps); }
+          catch (error) {
+            if (error.httpStatus !== 404 || index === paths.length - 1) throw error;
+          }
+        }
+      };
       let body;
       try { body = await requestQuota(); }
       catch (error) {
@@ -512,10 +596,23 @@ async function fetchWorkbuddyAccount(options, deps, account = null, managed = fa
         body = await requestQuota();
       }
       const usage = enterpriseId ? parseEnterpriseUsage(body) : parsePersonalUsage(body, now);
+      let checkin = null;
+      if (!deps.signal?.aborted) {
+        try { checkin = parseWorkbuddyCheckin(await requestCheckin(), now); }
+        catch (_) { checkin = null; }
+      }
       return row('ok', {
         accountKey: managed || userId ? accountKey : workbuddyAccountKey(explicitToken, userId, enterpriseId, usage.accountId, realm),
         windows: usage.window ? [usage.window] : [],
-        ...(usage.window ? { balance: { amount: usage.remaining, currency: 'CREDITS' } } : {})
+        ...(checkin ? { checkin } : {}),
+        ...(usage.window ? {
+          balance: {
+            amount: usage.remaining,
+            currency: 'CREDITS',
+            ...(usage.expiresAt ? { expiresAt: usage.expiresAt } : {}),
+            ...(usage.tranches?.length ? { tranches: usage.tranches } : {})
+          }
+        } : {})
       });
     }, { signal: deps.signal, deadlineMs: deps.workbuddyAccountTimeoutMs || WORKBUDDY_PROBE_BUDGET_MS });
   } catch (error) { return row(workbuddyStatus(error)); }
@@ -639,6 +736,7 @@ async function fetchWorkbuddyLimits(options = {}, deps = {}) {
 module.exports = {
   WORKBUDDY_DEFAULT_ENDPOINT,
   WORKBUDDY_AI_ENDPOINT,
+  WORKBUDDY_CHECKIN_STATUS_PATH,
   WORKBUDDY_ENTERPRISE_PATH,
   WORKBUDDY_FETCH_TIMEOUT_MS,
   WORKBUDDY_PERSONAL_PATH,
@@ -649,13 +747,16 @@ module.exports = {
   parseEnterpriseUsage,
   parsePersonalAccounts,
   parsePersonalUsage,
+  parseWorkbuddyCheckin,
   workbuddyAccessToken,
   workbuddyAccountKey,
   workbuddyBillingPaths,
+  workbuddyCheckinPaths,
   workbuddyDomainMatchesRealm,
   workbuddyDepartmentInfo,
   workbuddyDomain,
   workbuddyEnterpriseId,
   workbuddyLocale,
+  nextWorkbuddyCheckinResetMs,
   workbuddyUserId
 };

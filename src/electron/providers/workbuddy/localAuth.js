@@ -11,6 +11,7 @@ const {
   WORKBUDDY_FETCH_TIMEOUT_MS,
   workbuddyAccountKey,
   workbuddyBillingPaths,
+  workbuddyCheckinPaths,
   workbuddyDomainMatchesRealm
 } = require('../../../shared/providers/workbuddy/limits');
 
@@ -75,7 +76,8 @@ function isAllowedWorkbuddyApiUrl(value, method = 'GET', realm = 'cn') {
       && url.protocol === 'https:'
       && ['cn', 'ai'].includes(realm)
       && url.hostname === (realm === 'ai' ? 'www.workbuddy.ai' : 'copilot.tencent.com')
-      && [...workbuddyBillingPaths(realm), ...workbuddyBillingPaths(realm, true)].includes(url.pathname)
+      && [...workbuddyBillingPaths(realm), ...workbuddyBillingPaths(realm, true),
+        ...workbuddyCheckinPaths(realm)].includes(url.pathname)
       && !url.username
       && !url.password
       && !url.port
