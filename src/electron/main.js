@@ -39,6 +39,7 @@ const { createMimoExchangeFetch } = require('./providers/mimo/exchangeFetch');
 
 
 const workbuddyOAuth = require('../shared/providers/workbuddy/oauth');
+const { readWorkbuddyOAuthFromOpencodeDb } = require('../shared/providers/workbuddy/opencodeCredential');
 const { createWorkbuddyManagedAccounts } = require('./providers/workbuddy/managedAccounts');
 const {
   createWorkbuddyLocalAuth,
@@ -229,6 +230,7 @@ const { createClaudeManagedAccounts, claudeAccountChangeScope } = require('./pro
 const { copilotLoginErrorMessage, isAllowedVerificationUrl, runCopilotDeviceFlowLogin } = require('../shared/providers/copilot/deviceFlow');
 
 const { isAllowedCodexLoginUrl } = require('../shared/providers/codex/login');
+const { createSubscriptionSummaryService } = require('./subscriptionSummaryService');
 
 const { LANGUAGE_OPTIONS, resolveLocale, resolveRegionalLocale, translate } = require('./renderer/i18n');
 const {
@@ -330,8 +332,11 @@ const { codexAccountIdForProvider, localLiveCodexProvider } = require('./rendere
 const { createTrayTemplates } = require('./trayTemplates.mts');
 const {
   DARWIN_TRAY_ICON_HEIGHT,
+  TRAY_RESET_ALERT_ICON_ID,
   buildTrayIcon,
   createTray,
+  expiringUnusedLimitProviders,
+  formatTrayResetAlertTooltip,
   formatTrayText,
   isBarsTrayIconMode,
   pickUsageTrayIconId,
@@ -626,7 +631,7 @@ function electronLimitsConfig() {
     && parseLimitProviders(settings?.limitProviders).includes('workbuddy');
   const workbuddyDesktopSessionSupported = isSupportedWorkbuddyLocalAppPlatform();
   const workbuddyDesktopSessionEnabled = workbuddyEnabled && workbuddyDesktopSessionSupported;
-  return limitsConfigFromSettings(settings, {
+  const limitsConfig = limitsConfigFromSettings(settings, {
     env: process.env,
     openrouterSlotsMigrated,
     copilotSlotsMigrated,
@@ -641,6 +646,26 @@ function electronLimitsConfig() {
     antigravityManagedAccounts: antigravityManagedAccountsForCollector(),
     mimoManagedAccounts: mimoManagedAccountsForCollector()
   });
+  // Newer WorkBuddy desktop builds seal their session file with a key Token
+  // Monitor cannot read. Fall back to the WorkBuddy login OpenCode keeps in
+  // its own credential database (the opencode-workbuddy-connect plugin).
+  if (workbuddyEnabled) {
+    const sessions = Array.isArray(limitsConfig.workbuddyLocalSessions) ? limitsConfig.workbuddyLocalSessions : [];
+    const desktopSessionUsable = sessions.some((session) => session?.authenticated === true);
+    const opencodeOAuth = desktopSessionUsable ? null : readWorkbuddyOAuthFromOpencodeDb(process.env);
+    if (opencodeOAuth) {
+      limitsConfig.workbuddyAccessToken = opencodeOAuth.accessToken;
+      limitsConfig.workbuddyUserId = opencodeOAuth.userId || limitsConfig.workbuddyUserId || '';
+      limitsConfig.workbuddyEnterpriseId = opencodeOAuth.enterpriseId || '';
+      limitsConfig.workbuddyDomain = opencodeOAuth.domain || '';
+      limitsConfig.workbuddyRealm = opencodeOAuth.realm;
+      limitsConfig.workbuddyDepartmentInfo = '';
+      limitsConfig.workbuddyAccountType = 'personal';
+      limitsConfig.workbuddyLocalSessionReason = '';
+      limitsConfig.workbuddyLocalSessions = [];
+    }
+  }
+  return limitsConfig;
 }
 
 function electronDeviceEnvelope() {
@@ -2428,6 +2453,7 @@ let hubModeGeneration = 0;
 let tray = null;
 let latestStats = null;
 let latestStatsSource = null;
+let subscriptionSummaryService = null;
 let onboardingController = null;
 let onboardingPreviewOverrides = null;
 let onboardingLiveDiscovery = null;
@@ -3916,6 +3942,8 @@ function latestStatsMatchCurrentSource() {
 // runs on init, so deferring every one of them would only queue a listener per
 // frame against a slow load and then replay a burst of superseded stats.
 function rendererHiddenStatsNeeded() {
+  if (typeof trayResetAlertsForVisibleStats === 'function'
+    && trayResetAlertsForVisibleStats(desktopQuotaStats(electronPresentationStats(latestStats))).length > 0) return true;
   return rendererNeedsStatsWhileHidden({
     trayContent: settings?.trayContent,
     showTrayIcon: settings?.showTrayIcon !== false,
@@ -3965,6 +3993,7 @@ function sendPush(payload, options = {}) {
     updateEdgeDockCells(visibleStats, { accounting: true });
     syncCodexPresentationActiveAccount();
     updateTrayDisplay();
+    if (typeof subscriptionSummaryService !== 'undefined') subscriptionSummaryService?.notifyDataChanged();
     if (!options.skipExport && settings.exportAutoEnabled && settings.exportDir && Date.now() - lastExportAt >= exportIntervalMs()) {
       lastExportAt = Date.now();
       writeExportTo(settings.exportDir, completeLocalSyncStats(payload.data.stats).periods, { skipUnchanged: true })
@@ -4102,8 +4131,14 @@ function desktopQuotaStats(stats) {
 
 function syncPluginQuotaSurfaceDemand() {
   if (!pluginRuntime) return;
-  const trayNeeds = settings?.showTrayIcon !== false && (['limitsAllSessions', 'bars', 'barsSession', 'barsWeekly', 'barsAllSessions'].includes(settings?.trayContent)
-    || (settings?.trayContent === 'custom' && trayLayoutApi.usesLimits(settings?.trayCustomLayout)));
+  const trayNeeds = settings?.showTrayIcon !== false && (
+    ['limitsAllSessions', 'bars', 'barsSession', 'barsWeekly', 'barsAllSessions'].includes(settings?.trayContent)
+    || (settings?.trayContent === 'custom' && trayLayoutApi.usesLimits(settings?.trayCustomLayout))
+    // The expiring-unused reminder watches quota windows regardless of the
+    // selected tray content, so keep quota providers alive while a tray icon
+    // is shown.
+    || (settings?.limitsEnabled !== false && Boolean(String(settings?.limitProviders || '').trim()))
+  );
   const dockNeeds = edgeDockController?.limitsVisible?.() && (settings.edgeDockItems === null || (settings.edgeDockItems || []).some(item => item.type === 'limit'));
   const notch = notchController?.quotaVisibility?.();
   const summaryMode = notchSummaryMode(settings);
@@ -4122,6 +4157,42 @@ function pluginQuotaChanged() {
     repaintDockSurfaces();
     updateTrayDisplay();
   });
+}
+
+function trayResetAlertsForVisibleStats(visibleStats) {
+  if (settings?.limitsEnabled === false || settings?.showTrayIcon === false) return [];
+  return expiringUnusedLimitProviders(visibleStats, {
+    limitProviderOrder: settings?.limitProviderOrder,
+    limitProviders: settings?.limitProviders,
+    nowMs: Date.now()
+  });
+}
+
+function trayResetAlertSignature(alerts) {
+  return (alerts || []).map((alert) => [
+    alert.provider,
+    alert.kind,
+    alert.label,
+    Math.round(Number(alert.remainingPercent) || 0),
+    Number(alert.minutesLeft) || 0
+  ].join(':')).join('|');
+}
+
+let trayResetAlertPublishedSignature = '';
+
+// The renderer draws the colored badge from the alert list, a tiny payload
+// that keeps working while the window is hidden without turning the full stats
+// push back on for a text tray mode.
+function publishTrayResetAlert(alerts) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const signature = trayResetAlertSignature(alerts);
+  if (signature === trayResetAlertPublishedSignature) return;
+  trayResetAlertPublishedSignature = signature;
+  sendWhenRendererReady(mainWindow.webContents, 'tray:resetAlert', alerts, () => (
+    trayResetAlertSignature(trayResetAlertsForVisibleStats(
+      desktopQuotaStats(electronPresentationStats(latestStats))
+    )) === signature
+  ));
 }
 
 function updateTrayDisplay({ wakeRenderer = true } = {}) {
@@ -4146,6 +4217,20 @@ function updateTrayDisplay({ wakeRenderer = true } = {}) {
     showLimitUsed: settings?.showLimitUsed,
     ...compactOptions
   });
+  // A quota that is about to reset with almost none of it used takes over the
+  // tray briefly with highlighted provider logos. It needs the renderer's
+  // colored alert bitmap; until that arrives the normal icon stays in place.
+  const resetAlerts = typeof trayResetAlertsForVisibleStats === 'function'
+    ? trayResetAlertsForVisibleStats(visibleStats) : [];
+  if (typeof publishTrayResetAlert === 'function') publishTrayResetAlert(resetAlerts);
+  // An approaching reset can start an alert badge while the main renderer is
+  // asleep. (The tray-menu wake path above handles cached layout icons.)
+  if (wakeRenderer && !screenUiSuspended && mainWindowHibernated && !quitRequested
+    && resetAlerts.length > 0) {
+    createWindow(undefined, { popoverReveal: { requested: false } });
+  }
+  const alertIcon = resetAlerts.length > 0 && typeof TRAY_RESET_ALERT_ICON_ID !== 'undefined'
+    ? providerTrayIcons[TRAY_RESET_ALERT_ICON_ID] : null;
   const barsImageMode = isBarsTrayIconMode(mode) && !limitText && providerTrayIcons[mode];
   // A renderer-generated icon is cached in the main process. Only reuse it
   // while the current stats still have quota text; otherwise it can outlive
@@ -4153,10 +4238,15 @@ function updateTrayDisplay({ wakeRenderer = true } = {}) {
   const trayImageMode = (mode === 'limitsAllSessions' && Boolean(limitText) || mode === 'liveTokenRate')
     && providerTrayIcons[mode];
   const customImageMode = mode === 'custom' && providerTrayIcons.custom;
-  const text = trayImageMode || customImageMode ? '' : limitText;
+  let text = trayImageMode || customImageMode ? '' : limitText;
+  let tooltip = '';
   // Icon: rendered bars image in bar modes, otherwise the app icon.
   let icon = null;
-  if (barsImageMode || trayImageMode || customImageMode) {
+  if (alertIcon) {
+    icon = alertIcon;
+    text = '';
+    tooltip = typeof formatTrayResetAlertTooltip === 'function' ? formatTrayResetAlertTooltip(resetAlerts) : '';
+  } else if (barsImageMode || trayImageMode || customImageMode) {
     icon = providerTrayIcons[mode];
   } else {
     const usageIconId = pickUsageTrayIconId(visibleStats, mode, Object.keys(providerTrayIcons));
@@ -4165,15 +4255,15 @@ function updateTrayDisplay({ wakeRenderer = true } = {}) {
   icon ||= getDefaultTrayIcon();
   if (process.platform === 'darwin') {
     const previous = appliedMacTrayAppearance.get(tray);
-    if (previous && previous.text === text && previous.icon === icon) return;
+    if (previous && previous.text === text && previous.icon === icon && previous.tooltip === tooltip) return;
     if (previous?.text !== text) tray.setTitle(text);
-    if (!previous) tray.setToolTip('');
+    if (!previous || previous.tooltip !== tooltip) tray.setToolTip(tooltip);
     if (!previous || previous.icon !== icon) tray.setImage(icon);
-    appliedMacTrayAppearance.set(tray, { text, icon });
+    appliedMacTrayAppearance.set(tray, { text, icon, tooltip });
     return;
   }
   if (trayShowsTitle(process.platform)) tray.setTitle(text);
-  tray.setToolTip('');
+  tray.setToolTip(tooltip);
   tray.setImage(icon);
 }
 
@@ -4726,6 +4816,7 @@ function pushSettingsToRenderer() {
   if (dashboardWindow && !dashboardWindow.isDestroyed()) {
     try { dashboardWindow.webContents.send('settings:push', payload); } catch (_) {}
   }
+  if (typeof subscriptionSummaryService !== 'undefined') subscriptionSummaryService?.notifyDataChanged();
 }
 
 let edgeDockController = null;
@@ -7553,6 +7644,14 @@ app.whenReady().then(() => {
     return;
   }
   ensureSettingsLoaded();
+  subscriptionSummaryService = createSubscriptionSummaryService({
+    getSettings: () => settings,
+    getSubscriptions: () => effectiveSubscriptions(),
+    getStats: () => latestStats,
+    getUserDataPath: () => app.getPath('userData'),
+    onState: (state) => sendMainWindowEvent('subscriptionSummary:push', state)
+  });
+  subscriptionSummaryService.start();
   const onboardingDecision = shouldShowFirstLaunchOnboarding({
     settings,
     savedSettings: onboardingReadContext.savedSettings,
@@ -7682,6 +7781,7 @@ app.whenReady().then(() => {
   });
 
   desktopSubscriptions.registerIpc(ipcMain);
+  subscriptionSummaryService?.registerIpc(ipcMain);
   leaderboard = connectLeaderboard({
     url: leaderboardUrl(process.env.TOKEN_MONITOR_LEADERBOARD_URL),
     userData: app.getPath('userData'), fetch: electronLimitsFetch(), ipcMain,
@@ -9057,6 +9157,7 @@ app.on('before-quit', () => {
   quitRequested = true;
   cancelMainWindowHibernate();
   idleHeapCollector?.stop();
+  if (typeof subscriptionSummaryService !== 'undefined') subscriptionSummaryService?.stop();
   limitsHistoryController?.dispose();
   limitsHistoryStore?.closeSync();
   // An updater can abort this quit; subsequent reads need an open store.

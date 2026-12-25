@@ -201,6 +201,51 @@ function readGoCredentialsFromDb(deps = {}) {
   }
 }
 
+function readConsoleOAuthFromDb(deps = {}) {
+  const env = deps.env || process.env;
+  const override = String(env.OPENCODE_DB || '').trim();
+  if (override === ':memory:') return null;
+  const sqliteMod = resolveSqlite(deps);
+  if (!sqliteMod) return null;
+  const dataDir = path.resolve(resolveDataDir(env));
+  const releasePath = path.join(dataDir, 'opencode.db');
+  let db;
+  try {
+    let dbPath = override ? path.resolve(dataDir, override) : releasePath;
+    if (!override && !fs.lstatSync(releasePath, { throwIfNoEntry: false })) {
+      dbPath = path.join(dataDir, 'opencode-local.db');
+    }
+    db = openDb(dbPath, sqliteMod);
+    const hasCredentialTable = Boolean(db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'credential'"
+    ).get());
+    if (!hasCredentialTable) return null;
+    const row = db.prepare(
+      "SELECT id, value FROM credential WHERE integration_id = ? AND active = 1 ORDER BY time_updated DESC, id DESC LIMIT 1"
+    ).get(CONSOLE_AUTH_PROVIDER_ID);
+    if (typeof row?.value !== 'string') return null;
+    let parsed;
+    try { parsed = JSON.parse(row.value); } catch (_) { return null; }
+    return goOAuthCredential({ id: row.id, value: parsed });
+  } catch (_) {
+    return null;
+  } finally {
+    if (db) {
+      try { db.close(); } catch (_) {}
+    }
+  }
+}
+
+// The Console OAuth login OpenCode keeps for the Free / Zen plan. Unlike
+// `readGoCredentials`, an ambient Go API key never shadows this: the two are
+// separate integrations and the Free usage export only works with the OAuth
+// session.
+function readConsoleOAuth(env = process.env, deps = {}) {
+  if (cleanSecret(env.TOKEN_MONITOR_OPENCODE_API_KEY)) return null;
+  if (readInlineAuthDocument(env)) return null;
+  return readConsoleOAuthFromDb({ ...(deps || {}), env });
+}
+
 function readGoApiKeyFromDb(deps = {}) {
   return readGoCredentialsFromDb(deps)?.apiKey ?? null;
 }
@@ -387,6 +432,7 @@ module.exports = {
   isAbortError,
   goAuthPath,
   readGoApiKeyFromDb,
+  readConsoleOAuth,
   readGoApiKey,
   readGoCredentials,
   goApiIdentity,

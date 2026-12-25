@@ -39,6 +39,14 @@
     return Math.max(0, Math.min(100, value));
   }
 
+  function compactTokenAmount(value) {
+    const n = Math.abs(Number(value) || 0);
+    if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace(/\.0$/, '')}B`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+    if (n >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
+    return String(Math.round(n));
+  }
+
   function remainingPercent(window) {
     if (!window || window.showMeter === false) return null;
     const remaining = finiteNumber(window.remainingPercent);
@@ -76,9 +84,33 @@
       && !balanceDisplay.isCreditsWindow(window);
   }
 
+  // An active, unclaimed WorkBuddy daily check-in rides beside the account's
+  // credits row as a meter-less reminder. Claimed and inactive campaigns carry
+  // no reminder at all, so the row appears only while there is something to claim.
+  function workbuddyCheckinWindow(checkin) {
+    if (!checkin || checkin.active !== true || checkin.todayCheckedIn !== false) return null;
+    const resetsAt = typeof checkin.resetsAt === 'string' ? checkin.resetsAt : '';
+    if (!resetsAt) return null;
+    const credits = finiteNumber(checkin.credits);
+    return {
+      kind: 'checkin',
+      metric: 'checkin',
+      label: '',
+      showMeter: false,
+      resetsAt,
+      ...(credits != null && credits >= 0 ? { credits } : {})
+    };
+  }
+
   function accountWindows(account) {
     const providerId = String(account?.providerId || '').trim().toLowerCase();
     const windows = Array.isArray(account?.windows) ? [...account.windows] : [];
+    if (providerId === 'workbuddy') {
+      const checkin = workbuddyCheckinWindow(account.checkin);
+      if (checkin && !windows.some((window) => String(window?.kind || '').trim().toLowerCase() === 'checkin')) {
+        windows.push(checkin);
+      }
+    }
     if (providerId === 'mimo' && account?.balance?.planStatus === 'expired') {
       const withoutStalePlan = windows.filter((window) => !isPlanWindow(window));
       // Keep the plan ahead of the balance, matching the live-plan ordering.
@@ -95,7 +127,14 @@
   // The classic layouts' pick: at most two windows per account, the shortest
   // cycles first, with Ollama's wallet and spend reshaped onto full-width rows.
   function compactAccountWindows(providerId, windows) {
-    if (providerId !== 'ollama') return windows.slice(0, 2);
+    if (providerId !== 'ollama') {
+      // A check-in reminder is not a meter competing for the compact pick; it
+      // keeps its full-width line however few windows the classic layout keeps.
+      const reminders = windows.filter((window) => String(window?.kind || '').trim().toLowerCase() === 'checkin');
+      if (reminders.length === 0) return windows.slice(0, 2);
+      const rest = windows.filter((window) => !reminders.includes(window));
+      return [...rest.slice(0, Math.max(0, 2 - reminders.length)), ...reminders];
+    }
     const wallet = windows.find((window) => window.metric === 'credits' && window.showMeter === false);
     const spend = windows.find((window) => window.metric === 'spend' && window.showMeter === false);
     if (!wallet) {
@@ -184,11 +223,22 @@
               ...(finiteNumber(window.windowMinutes) != null ? { windowMinutes: finiteNumber(window.windowMinutes) } : {}),
               ...(window.additional === true ? { additional: true } : {}),
               resetDescription: window.resetDescription || '',
-              value: window.value || (window.metric === 'spend' && window.showMeter === false && finiteNumber(window.used) !== null
-                ? balanceDisplay.formatMoney(window.used, window.currency) : ''),
+              value: window.value
+                || (providerId === 'opencode' && window.productId === 'free' && finiteNumber(window.used) !== null
+                  ? `${compactTokenAmount(window.used)} tokens` : '')
+                || (window.metric === 'spend' && window.showMeter === false && finiteNumber(window.used) !== null
+                  ? balanceDisplay.formatMoney(window.used, window.currency) : ''),
               planStatus: window.planStatus || '',
               showMeter: window.showMeter !== false,
               detail: window.detail || '',
+              ...(Array.isArray(window.detailEntries) && window.detailEntries.length > 0
+                ? { detailEntries: window.detailEntries } : {}),
+              ...(Array.isArray(window.modelUsage) ? { modelUsage: window.modelUsage } : {}),
+              ...(Array.isArray(window.dailyUsage) ? { dailyUsage: window.dailyUsage } : {}),
+              ...(window.freeLimitReached === true ? { freeLimitReached: true } : {}),
+              ...(window.freeLimitReachedAt ? { freeLimitReachedAt: window.freeLimitReachedAt } : {}),
+              ...(window.kind && String(window.kind).trim().toLowerCase() === 'checkin'
+                && finiteNumber(window.credits) !== null ? { credits: finiteNumber(window.credits) } : {}),
               index: windowIndex
             };
           })
@@ -199,6 +249,7 @@
             || (!compact && providerId === 'antigravity' && !window.showMeter)
             || window.planStatus === 'expired'
             || window.value
+            || window.kind === 'checkin'
             || (window.metric === 'credits' && (window.remaining != null || window.detail)))
           // A provider's own windows lead; named extras (Codex's additional
           // model quotas) follow them in the same shortest-cycle-first order.
@@ -217,6 +268,7 @@
           iconId: account.iconId || '',
           name: account.name || '',
           plan: account.plan || '',
+          expiry: account.expiry || '',
           color: account.color || '',
           lowestRemaining: Math.min(...shownWindows.map((window) => window.remainingPercent ?? 100)),
           ...(resetCount > 0 ? { resetCount } : {}),
@@ -325,6 +377,7 @@
     orderedAccountProviders = [],
     accountName,
     accountPlan,
+    accountExpiry,
     accountColor,
     accountIcon,
     isWindowHidden = null,
@@ -344,13 +397,15 @@
           providerId: id,
           name: typeof accountName === 'function' ? accountName(provider, index, providerEntries) : label,
           plan: typeof accountPlan === 'function' ? accountPlan(provider, index, providerEntries) : '',
+          expiry: typeof accountExpiry === 'function' ? accountExpiry(provider, index, providerEntries) : '',
           color: typeof accountColor === 'function'
             ? accountColor(provider, id, colors[id] || colors.default || '')
             : (colors[id] || colors.default || ''),
           iconId: typeof accountIcon === 'function' ? accountIcon(provider, id) : id,
           windows: provider.windows || [],
           balance: provider.balance || null,
-          resetCredits: provider.resetCredits || null
+          resetCredits: provider.resetCredits || null,
+          checkin: provider.checkin || null
         });
       });
     }

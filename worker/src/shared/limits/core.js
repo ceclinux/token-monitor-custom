@@ -162,6 +162,42 @@ function normalizeWindowCurrency(value) {
   return String(value || '').trim().toUpperCase().slice(0, 8) || null;
 }
 
+const MAX_FREE_MODEL_USAGE = 12;
+const MAX_FREE_DAILY_USAGE = 14;
+
+function normalizeFreeModelUsage(input) {
+  if (!Array.isArray(input)) return [];
+  const rows = [];
+  for (const entry of input.slice(0, MAX_FREE_MODEL_USAGE)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const model = String(entry.model || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 160);
+    if (!model) continue;
+    rows.push({
+      model,
+      requests: Math.max(0, Math.round(asNumber(entry.requests) || 0)),
+      tokens: Math.max(0, Math.round(asNumber(entry.tokens) || 0))
+    });
+  }
+  return rows;
+}
+
+function normalizeFreeDailyUsage(input) {
+  if (!Array.isArray(input)) return [];
+  const rows = [];
+  for (const entry of input.slice(0, MAX_FREE_DAILY_USAGE)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const day = normalizeDateText(entry.day);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    rows.push({
+      day,
+      requests: Math.max(0, Math.round(asNumber(entry.requests) || 0)),
+      tokens: Math.max(0, Math.round(asNumber(entry.tokens) || 0))
+    });
+  }
+  rows.sort((a, b) => a.day.localeCompare(b.day));
+  return rows;
+}
+
 function normalizeIsoTimestamp(value) {
   if (value === null || value === undefined || value === '') return null;
   let date;
@@ -208,6 +244,10 @@ function normalizeLimitWindow(input) {
   const usedPercent = percentFromWindow(input, used, limit);
   const limitId = normalizeWindowLimitId(input.limitId ?? input.limit_id);
   const boundaryKind = normalizeLimitBoundaryKind(input.boundaryKind ?? input.boundary_kind);
+  const modelUsage = normalizeFreeModelUsage(input.modelUsage);
+  const dailyUsage = normalizeFreeDailyUsage(input.dailyUsage);
+  const freeLimitReachedAt = normalizeIsoTimestamp(input.freeLimitReachedAt);
+  const freeLimitReached = input.freeLimitReached === true || Boolean(freeLimitReachedAt);
   return {
     kind,
     ...(metric ? { metric } : {}),
@@ -227,7 +267,11 @@ function normalizeLimitWindow(input) {
     resetDescription: input.resetDescription ? String(input.resetDescription) : '',
     detail: normalizeWindowDetail(input.detail ?? input.detailText ?? input.detail_text),
     currency: normalizeWindowCurrency(input.currency),
-    showMeter: input.showMeter !== false && input.meter !== false
+    showMeter: input.showMeter !== false && input.meter !== false,
+    ...(modelUsage.length > 0 ? { modelUsage } : {}),
+    ...(dailyUsage.length > 0 ? { dailyUsage } : {}),
+    ...(freeLimitReached ? { freeLimitReached: true } : {}),
+    ...(freeLimitReachedAt ? { freeLimitReachedAt } : {})
   };
 }
 
@@ -493,6 +537,30 @@ function normalizeAccountKeyAliases(values, accountKey = '') {
     .slice(0, MAX_ACCOUNT_KEY_ALIASES);
 }
 
+// WorkBuddy's daily check-in reminder. Only an active, unclaimed day survives
+// normalization: claimed or inactive campaigns are absent so every surface and
+// synced copy agrees there is nothing to remind about.
+function normalizeWorkbuddyCheckin(input) {
+  if (!input || typeof input !== 'object') return null;
+  const active = input.active === true;
+  const todayCheckedIn = input.todayCheckedIn ?? input.today_checked_in;
+  if (!active || todayCheckedIn !== false) return null;
+  const credits = numberOrNull(input.credits ?? input.todayCredit ?? input.today_credit
+    ?? input.dailyCredit ?? input.daily_credit);
+  const streakDays = numberOrNull(input.streakDays ?? input.streak_days);
+  const cumulativeDays = numberOrNull(input.cumulativeDays ?? input.cumulative_days);
+  const resetsAt = normalizeIsoTimestamp(input.resetsAt ?? input.resets_at);
+  if (!resetsAt) return null;
+  return {
+    active: true,
+    todayCheckedIn: false,
+    ...(credits !== null && credits >= 0 ? { credits } : {}),
+    ...(streakDays !== null && streakDays >= 0 ? { streakDays: Math.trunc(streakDays) } : {}),
+    ...(cumulativeDays !== null && cumulativeDays >= 0 ? { cumulativeDays: Math.trunc(cumulativeDays) } : {}),
+    resetsAt
+  };
+}
+
 function normalizeLimitProvider(input) {
   if (!input || typeof input !== 'object') return null;
   const provider = normalizeProviderId(input.provider);
@@ -528,6 +596,7 @@ function normalizeLimitProvider(input) {
     }));
   }
   const actionRequired = normalizeActionRequired(input.actionRequired);
+  const checkin = provider === 'workbuddy' ? normalizeWorkbuddyCheckin(input.checkin) : null;
   return {
     provider,
     ...(adapterId ? { adapterId } : {}),
@@ -553,6 +622,7 @@ function normalizeLimitProvider(input) {
     balance,
     ...(usageSummary ? { usageSummary } : {}),
     resetCredits: normalizeProviderResetCredits(input.resetCredits ?? input.rateLimitResetCredits ?? input.rate_limit_reset_credits),
+    ...(checkin ? { checkin } : {}),
     region: normalizeRegion(input.region)
   };
 }

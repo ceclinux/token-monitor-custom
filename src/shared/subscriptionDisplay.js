@@ -832,6 +832,20 @@
     return 'ended';
   }
 
+  // The date a row and its tooltip show: when the running plan next renews,
+  // when a stopping one ends, when a scheduled one starts, or when an ended
+  // one stopped.
+  function subscriptionExpiry(subscription, today = todayString()) {
+    if (isTopUp(subscription)) return null;
+    const status = subscriptionStatus(subscription, today);
+    const date = status === 'scheduled'
+      ? scheduledStartDate(subscription, today)
+      : status === 'ended'
+        ? coverageStopDate(subscription)
+        : coverageEndDate(subscription, today);
+    return date ? { date, status } : null;
+  }
+
   // Progress through the current billing cycle for an active/cancelling plan.
   function currentCycleProgress(subscription, today = todayString()) {
     if (isTopUp(subscription)) return null;
@@ -1671,6 +1685,7 @@
     subscribedMonths,
     settlePeriodDrafts,
     subscriptionDocument,
+    subscriptionExpiry,
     subscriptionPeriods,
     subscriptionStatus,
     todayString,

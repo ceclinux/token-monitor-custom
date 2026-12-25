@@ -1476,6 +1476,7 @@
   // default, so a host that forgets one fails rather than rendering less.
 
   function subscriptionList() {
+    if (typeof subscriptionApi?.normalizeSubscriptions !== 'function' || typeof subscriptions !== 'function') return [];
     return subscriptionApi.normalizeSubscriptions(subscriptions(), { currencyApi });
   }
 
@@ -1513,6 +1514,7 @@
   // provider has exactly one account, so there is no ambiguity", and a
   // single-row universe makes that fallback true for every sibling.
   function subscriptionForProvider(provider) {
+    if (typeof subscriptionAccounts !== 'function') return null;
     const id = String(provider?.provider || '').toLowerCase();
     const accounts = subscriptionAccounts();
     for (const subscription of subscriptionList()) {
@@ -1527,6 +1529,7 @@
   // Returns all bound records on this account (e.g. a recurring plan plus a
   // top-up credits ledger on the same account), recurring plan first.
   function subscriptionsForProvider(provider) {
+    if (typeof subscriptionAccounts !== 'function') return [];
     const id = String(provider?.provider || '').toLowerCase();
     const accounts = subscriptionAccounts();
     const matches = [];
@@ -1547,6 +1550,7 @@
   // to, out of a summary of accounts that do not include it. An unbound record
   // (nothing resolved) stays: there is no account to have hidden.
   function subscriptionsForProviderGroup(providerId, drawn) {
+    if (typeof subscriptionAccounts !== 'function') return [];
     const id = String(providerId || '').toLowerCase();
     const accounts = subscriptionAccounts();
     const drawnAccounts = Array.isArray(drawn) ? drawn : null;
@@ -1793,6 +1797,7 @@
   // stands for all of them, so it summarises — except when only one account is
   // recorded, where the summary would just restate that one card with less in it.
   function subscriptionCardForRow(provider, includeRollup) {
+    if (isOpenCodeFree(provider)) return null;
     if (provider?.accountGroup === true) {
       const entries = subscriptionsForProviderGroup(provider.provider, provider.groupAccounts);
       if (entries.length === 0) return null;
@@ -1828,6 +1833,100 @@
     return subscriptionCardNode(rows);
   }
 
+  function localDateKey(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const pad = (part) => String(part).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  // Credit packages each keep their own deadline. Group the remaining amounts
+  // by local calendar day so a compact row shows one date per package batch,
+  // soonest first.
+  function balanceExpiryGroups(provider) {
+    const balance = provider?.balance || null;
+    if (!balance) return [];
+    const currency = String(balance.currency || 'CREDITS');
+    const now = Date.now();
+    const groups = new Map();
+    for (const tranche of Array.isArray(balance.tranches) ? balance.tranches : []) {
+      const amount = optionalFiniteNumber(tranche?.amount);
+      const timestamp = tranche?.expiresAt ? new Date(tranche.expiresAt).getTime() : NaN;
+      if (amount === null || amount <= 0 || !Number.isFinite(timestamp) || timestamp <= now) continue;
+      const dateKey = localDateKey(timestamp);
+      if (!dateKey) continue;
+      const existing = groups.get(dateKey);
+      if (existing) existing.amount += amount;
+      else groups.set(dateKey, { dateKey, amount, currency: String(tranche.currency || currency) });
+    }
+    return [...groups.values()].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  }
+
+  function balanceExpiryDateKey(provider) {
+    const balance = provider?.balance || null;
+    if (!balance) return '';
+    const now = Date.now();
+    const dates = [];
+    if (balance.expiresAt) {
+      const date = new Date(balance.expiresAt);
+      if (!Number.isNaN(date.getTime()) && date.getTime() > now) dates.push(date);
+    }
+    for (const tranche of Array.isArray(balance.tranches) ? balance.tranches : []) {
+      const amount = optionalFiniteNumber(tranche?.amount);
+      if (amount !== null && amount <= 0) continue;
+      const date = tranche?.expiresAt ? new Date(tranche.expiresAt) : null;
+      if (date && !Number.isNaN(date.getTime()) && date.getTime() > now) dates.push(date);
+    }
+    dates.sort((a, b) => a.getTime() - b.getTime());
+    return dates[0] ? localDateKey(dates[0]) : '';
+  }
+
+  function isOpenCodeFree(provider) {
+    return provider?.provider === 'opencode' && (
+      /^free$/i.test(limitProviderPlan(provider)) ||
+      provider.windows?.some(window => window.productId === 'free' && window.label === 'Free usage')
+    );
+  }
+
+  function limitProviderExpiry(provider) {
+    if (isOpenCodeFree(provider)) return null;
+    const matched = subscriptionsForProvider(provider)
+      .find((subscription) => !subscriptionApi.isTopUp(subscription));
+    if (matched) {
+      const text = subscriptionText?.expiryText?.(t, currentLocale(), matched, subscriptionApi?.todayString?.()) || '';
+      if (text) return { text, kind: 'subscription', details: [] };
+    }
+    // A usage window or a credit balance cannot establish plan validity.
+    const plan = limitProviderPlan(provider);
+    if ((provider.provider === 'antigravity' && /^(Google AI )?Pro$/i.test(plan)) ||
+        (provider.provider === 'codex' && /^(ChatGPT )?Plus$/i.test(plan))) {
+      return { text: `${t('settings.thirdparty.expires')}: ${t('serviceStatus.unknown')}`, kind: 'unknown', details: [] };
+    }
+    if (provider.provider !== 'workbuddy') return null;
+    const dateKey = balanceExpiryDateKey(provider);
+    if (!dateKey) return null;
+    return {
+      text: t('settings.subscriptions.endsOn', {
+        date: subscriptionText.shortDateText(currentLocale(), dateKey)
+      }),
+      kind: 'balance',
+      dateKey,
+      details: balanceExpiryGroups(provider)
+    };
+  }
+
+  // Detail rows for a balance's package expiries, shaped for the shared info
+  // tooltip (`[label, value]` cells).
+  function limitProviderExpirationEntries(provider) {
+    const groups = limitProviderExpiry(provider)?.details || [];
+    if (groups.length === 0) return null;
+    const locale = currentLocale();
+    return groups.map((group) => [
+      subscriptionText.shortDateText(locale, group.dateKey),
+      formatMoney(group.amount, group.currency)
+    ]);
+  }
+
   // Wraps a visible plan label so hovering it reveals the subscription card. Reuses the
   // limit-detail tooltip plumbing, which already holds off the list re-render
   // while the pointer is inside.
@@ -1836,20 +1935,46 @@
   // nothing, so having recorded one IS the switch. A separate toggle only made it
   // possible to enter the data and see nothing happen.
   function decoratePlanWithSubscription(plan, provider, includeRollup) {
-    if (!plan.textContent) return plan;
-    const card = subscriptionCardForRow(provider, includeRollup);
-    if (!card) return plan;
+    const expiry = typeof limitProviderExpiry === 'function' ? limitProviderExpiry(provider) : null;
+    const planText = plan.textContent || '';
+    if (!planText) return plan;
+    let card = subscriptionCardForRow(provider, includeRollup);
+    if (!card && expiry?.details?.length) {
+      const locale = currentLocale();
+      card = subscriptionCardNode(expiry.details.map((group) => ({
+        label: subscriptionText.shortDateText(locale, group.dateKey),
+        value: formatMoney(group.amount, group.currency)
+      })));
+    }
+
+    if (!card) {
+      if (!expiry?.text) return plan;
+      plan.classList.add('limit-plan-stack');
+      const expiryNode = document.createElement('span');
+      expiryNode.className = 'limit-plan-expiry';
+      expiryNode.textContent = expiry.text;
+      plan.append(expiryNode);
+      return plan;
+    }
 
     const wrap = document.createElement('div');
     wrap.className = 'limit-plan limit-detail-tooltip-wrap subscription-plan-wrap';
+    if (expiry?.text) wrap.classList.add('limit-plan-stack');
+    const trigger = document.createElement('span');
+    trigger.className = 'subscription-plan-trigger';
+    trigger.textContent = planText;
+    if (expiry?.text) {
+      const expiryNode = document.createElement('span');
+      expiryNode.className = 'limit-plan-expiry';
+      expiryNode.textContent = expiry.text;
+      trigger.append(expiryNode);
+    }
+    wrap.append(trigger);
     wrap.classList.toggle('has-opened', tooltipHost.hasOpened());
     wrap.tabIndex = 0;
     const description = card.getAttribute('aria-description');
     if (description) wrap.setAttribute('aria-description', description);
-    const trigger = document.createElement('span');
-    trigger.className = 'subscription-plan-trigger';
-    trigger.textContent = plan.textContent;
-    wrap.append(trigger, card);
+    wrap.append(card);
     // The same plumbing as every other tooltip here: top layer, anchored to its
     // own trigger, flipped below when the row has no room above it.
     attachLimitDetailTooltip(wrap, card);
@@ -1863,6 +1988,8 @@
     codexResetForecastExpired: windowOwners.codex.codexResetForecastExpired,
     limitAccountTitle,
     limitAccountPlan,
+    limitProviderExpiry,
+    limitProviderExpirationEntries,
     limitProviderMeta,
     limitProviderPlan,
     limitStatusLabel,
