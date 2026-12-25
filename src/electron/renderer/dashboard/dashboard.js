@@ -1814,6 +1814,7 @@ function renderVelocity(overview) {
 }
 
 function formatQuotaWindowLabel(win, providerId = '', visibleWindows = []) {
+  if (win?.kind === 'checkin') return t('limits.workbuddy.checkin');
   const label = String(win?.label || '').trim();
   if (providerId === 'antigravity') {
     return label.replace(/\bweekly$/i, 'Weekly');
@@ -1852,6 +1853,12 @@ function quotaMotionKey(acc, win) {
 }
 
 function formatQuotaWindowReading(win, shownPct) {
+  if (win?.kind === 'checkin') {
+    const credits = win?.credits == null ? null : Number(win.credits);
+    return credits !== null && Number.isFinite(credits) && credits > 0
+      ? t('limits.workbuddy.checkinAvailable', { credits: String(credits) })
+      : t('limits.workbuddy.checkinReady');
+  }
   if (win?.planStatus === 'expired') return t('limits.mimo.planExpired');
   if (String(win?.detail || '').toLowerCase() === 'unlimited') return t('settings.thirdparty.unlimited');
   if (win?.value) return win.value;

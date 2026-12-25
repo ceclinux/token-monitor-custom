@@ -378,6 +378,7 @@ state.untrackedWithData = [];
 state.untrackedWithDataProbed = null;
 state.untrackedWithDataPathsKey = '';
 state.untrackedWithDataRequest = 0;
+state.subscriptionSummary = null;
 state.clientRescans = clientRescanStateApi.createClientRescanState({
   onChange: (clientId) => {
     if (state.clientHealthExpanded === clientId || (state.clientHealthExpanded === 'qoder' && qoderDisplayApi.isQoder(clientId))) refillOpenClientHealthPanel();
@@ -448,7 +449,7 @@ const els = {
   sessionToolSubtotalShare: document.getElementById('sessionToolSubtotalShare'),
   sessionToolSubtotalTokens: document.getElementById('sessionToolSubtotalTokens'),
   sessionToolSubtotalCost: document.getElementById('sessionToolSubtotalCost'),
-  shell: document.querySelector('.shell'), status: document.getElementById('status'), liveDot: document.getElementById('liveDot'), tokenRateReveal: document.getElementById('tokenRateReveal'), liveTokenRate: document.getElementById('liveTokenRate'), liveTokenRateValue: document.getElementById('liveTokenRateValue'), totalTokens: document.getElementById('totalTokens'), totalTokensCompact: document.getElementById('totalTokensCompact'), cost: document.getElementById('cost'), homePanel: document.getElementById('homePanel'), recapCard: document.getElementById('recapCard'), breakdown: document.getElementById('breakdown'), sessionPagerHost: document.getElementById('sessionPagerHost'), sessionToolFilter: document.getElementById('sessionToolFilter'), sessionToolFilterItems: document.getElementById('sessionToolFilterItems'), sessionToolPrevious: document.getElementById('sessionToolPrevious'), sessionToolNext: document.getElementById('sessionToolNext'), serviceStatusPanel: document.getElementById('serviceStatusPanel'), limitsPanel: document.getElementById('limitsPanel'), trendsPanel: document.getElementById('trendsPanel'), subscriptionTotalPanel: document.getElementById('subscriptionTotalPanel'), subscriptionsPanel: document.getElementById('subscriptionsPanel'), viewSwitcher: document.getElementById('viewSwitcher'), pinButton: document.getElementById('pinButton'), utilityActions: document.getElementById('utilityActions'), settingsButton: document.getElementById('settingsButton'), settingsPanel: document.getElementById('settingsPanel'), languageInput: document.getElementById('languageInput'), currencyInput: document.getElementById('currencyInput'), currencyRateRow: document.getElementById('currencyRateRow'), currencyRateModeAuto: document.getElementById('currencyRateModeAuto'), currencyRateModeManual: document.getElementById('currencyRateModeManual'), currencyRateManualField: document.getElementById('currencyRateManualField'), currencyRateOverrideInput: document.getElementById('currencyRateOverrideInput'), currencyRateStatus: document.getElementById('currencyRateStatus'), hubUrlInput: document.getElementById('hubUrlInput'), secretInput: document.getElementById('secretInput'), deviceIdInput: document.getElementById('deviceIdInput'), limitProviderCheckboxes: document.getElementById('limitProviderCheckboxes'), limitsRefreshInput: document.getElementById('limitsRefreshInput'), showLimitSourceInput: document.getElementById('showLimitSourceInput'), maskLimitAccountEmailsInput: document.getElementById('maskLimitAccountEmailsInput'), showLimitUsedInputs: Array.from(document.querySelectorAll('input[name="showLimitUsed"]')), liveDotInput: document.getElementById('liveDotInput'), toolIconsInput: document.getElementById('toolIconsInput'), floatingBubbleInput: document.getElementById('floatingBubbleInput'), floatingBubbleTriggerInputs: Array.from(document.querySelectorAll('input[name="floatingBubbleTrigger"]')), floatingBubbleTriggerRow: document.getElementById('floatingBubbleTriggerRow'), floatingBubbleContentInput: document.getElementById('floatingBubbleContentInput'), floatingBubbleContentRow: document.getElementById('floatingBubbleContentRow'), floatingBubbleComposer: document.getElementById('floatingBubbleComposer'), floatingBubbleContent: document.getElementById('floatingBubbleContent'), discordRpcInput: document.getElementById('discordRpcInput'), windowBehaviorInput: document.getElementById('windowBehaviorInput'), keepAboveTaskbarInput: document.getElementById('keepAboveTaskbarInput'), keepAboveTaskbarRow: document.getElementById('keepAboveTaskbarRow'), showTrayIconInput: document.getElementById('showTrayIconInput'), showTrayProviderBadgeInput: document.getElementById('showTrayProviderBadgeInput'), hideAppIconInput: document.getElementById('hideAppIconInput'), hideAppIconRow: document.getElementById('hideAppIconRow'), hideAppIconOptions: document.getElementById('hideAppIconOptions'), trayModeInput: document.getElementById('trayModeInput'), trayContentInput: document.getElementById('trayContentInput'), trayComposer: document.getElementById('trayComposer'), windowToggleShortcutValue: document.getElementById('windowToggleShortcutValue'), windowToggleShortcutClearButton: document.getElementById('windowToggleShortcutClearButton'), windowToggleShortcutNote: document.getElementById('windowToggleShortcutNote'), glassInput: document.getElementById('glassInput'), blurInput: document.getElementById('blurInput'), zoomInput: document.getElementById('zoomInput'), resetGlassButton: document.getElementById('resetGlassButton'), resetDepthButton: document.getElementById('resetDepthButton'), resetZoomButton: document.getElementById('resetZoomButton'), saveSettingsButton: document.getElementById('saveSettingsButton'), clientDisplayList: document.getElementById('clientDisplayList'), wslScanInput: document.getElementById('wslScanInput'), wslScanRow: document.getElementById('wslScanRow'), wslPanel: document.getElementById('wslPanel'), openConfigButton: document.getElementById('openConfigButton'), exportAutoInput: document.getElementById('exportAutoInput'), exportAutoDetails: document.getElementById('exportAutoDetails'), exportAutoStatus: document.getElementById('exportAutoStatus'), exportDirLabel: document.getElementById('exportDirLabel'), exportPickDirButton: document.getElementById('exportPickDirButton'), exportIntervalInput: document.getElementById('exportIntervalInput'), exportNowButton: document.getElementById('exportNowButton'), refreshButton: document.getElementById('refreshButton'), minButton: document.getElementById('minButton'), closeButton: document.getElementById('closeButton'), floatingBubbleTab: document.getElementById('floatingBubbleTab'),
+  shell: document.querySelector('.shell'), status: document.getElementById('status'), liveDot: document.getElementById('liveDot'), tokenRateReveal: document.getElementById('tokenRateReveal'), liveTokenRate: document.getElementById('liveTokenRate'), liveTokenRateValue: document.getElementById('liveTokenRateValue'), totalTokens: document.getElementById('totalTokens'), totalTokensCompact: document.getElementById('totalTokensCompact'), cost: document.getElementById('cost'), subscriptionSummaryPanel: document.getElementById('subscriptionSummaryPanel'), subscriptionSummaryStatus: document.getElementById('subscriptionSummaryStatus'), subscriptionSummaryRefresh: document.getElementById('subscriptionSummaryRefresh'), subscriptionSummaryList: document.getElementById('subscriptionSummaryList'), homePanel: document.getElementById('homePanel'), recapCard: document.getElementById('recapCard'), breakdown: document.getElementById('breakdown'), sessionPagerHost: document.getElementById('sessionPagerHost'), sessionToolFilter: document.getElementById('sessionToolFilter'), sessionToolFilterItems: document.getElementById('sessionToolFilterItems'), sessionToolPrevious: document.getElementById('sessionToolPrevious'), sessionToolNext: document.getElementById('sessionToolNext'), serviceStatusPanel: document.getElementById('serviceStatusPanel'), limitsPanel: document.getElementById('limitsPanel'), trendsPanel: document.getElementById('trendsPanel'), subscriptionTotalPanel: document.getElementById('subscriptionTotalPanel'), subscriptionsPanel: document.getElementById('subscriptionsPanel'), viewSwitcher: document.getElementById('viewSwitcher'), pinButton: document.getElementById('pinButton'), utilityActions: document.getElementById('utilityActions'), settingsButton: document.getElementById('settingsButton'), settingsPanel: document.getElementById('settingsPanel'), languageInput: document.getElementById('languageInput'), currencyInput: document.getElementById('currencyInput'), currencyRateRow: document.getElementById('currencyRateRow'), currencyRateModeAuto: document.getElementById('currencyRateModeAuto'), currencyRateModeManual: document.getElementById('currencyRateModeManual'), currencyRateManualField: document.getElementById('currencyRateManualField'), currencyRateOverrideInput: document.getElementById('currencyRateOverrideInput'), currencyRateStatus: document.getElementById('currencyRateStatus'), hubUrlInput: document.getElementById('hubUrlInput'), secretInput: document.getElementById('secretInput'), deviceIdInput: document.getElementById('deviceIdInput'), limitProviderCheckboxes: document.getElementById('limitProviderCheckboxes'), limitsRefreshInput: document.getElementById('limitsRefreshInput'), showLimitSourceInput: document.getElementById('showLimitSourceInput'), maskLimitAccountEmailsInput: document.getElementById('maskLimitAccountEmailsInput'), showLimitUsedInputs: Array.from(document.querySelectorAll('input[name="showLimitUsed"]')), liveDotInput: document.getElementById('liveDotInput'), toolIconsInput: document.getElementById('toolIconsInput'), floatingBubbleInput: document.getElementById('floatingBubbleInput'), floatingBubbleTriggerInputs: Array.from(document.querySelectorAll('input[name="floatingBubbleTrigger"]')), floatingBubbleTriggerRow: document.getElementById('floatingBubbleTriggerRow'), floatingBubbleContentInput: document.getElementById('floatingBubbleContentInput'), floatingBubbleContentRow: document.getElementById('floatingBubbleContentRow'), floatingBubbleComposer: document.getElementById('floatingBubbleComposer'), floatingBubbleContent: document.getElementById('floatingBubbleContent'), discordRpcInput: document.getElementById('discordRpcInput'), windowBehaviorInput: document.getElementById('windowBehaviorInput'), keepAboveTaskbarInput: document.getElementById('keepAboveTaskbarInput'), keepAboveTaskbarRow: document.getElementById('keepAboveTaskbarRow'), showTrayIconInput: document.getElementById('showTrayIconInput'), showTrayProviderBadgeInput: document.getElementById('showTrayProviderBadgeInput'), hideAppIconInput: document.getElementById('hideAppIconInput'), hideAppIconRow: document.getElementById('hideAppIconRow'), hideAppIconOptions: document.getElementById('hideAppIconOptions'), trayModeInput: document.getElementById('trayModeInput'), trayContentInput: document.getElementById('trayContentInput'), trayComposer: document.getElementById('trayComposer'), windowToggleShortcutValue: document.getElementById('windowToggleShortcutValue'), windowToggleShortcutClearButton: document.getElementById('windowToggleShortcutClearButton'), windowToggleShortcutNote: document.getElementById('windowToggleShortcutNote'), glassInput: document.getElementById('glassInput'), blurInput: document.getElementById('blurInput'), zoomInput: document.getElementById('zoomInput'), resetGlassButton: document.getElementById('resetGlassButton'), resetDepthButton: document.getElementById('resetDepthButton'), resetZoomButton: document.getElementById('resetZoomButton'), saveSettingsButton: document.getElementById('saveSettingsButton'), clientDisplayList: document.getElementById('clientDisplayList'), wslScanInput: document.getElementById('wslScanInput'), wslScanRow: document.getElementById('wslScanRow'), wslPanel: document.getElementById('wslPanel'), openConfigButton: document.getElementById('openConfigButton'), exportAutoInput: document.getElementById('exportAutoInput'), exportAutoDetails: document.getElementById('exportAutoDetails'), exportAutoStatus: document.getElementById('exportAutoStatus'), exportDirLabel: document.getElementById('exportDirLabel'), exportPickDirButton: document.getElementById('exportPickDirButton'), exportIntervalInput: document.getElementById('exportIntervalInput'), exportNowButton: document.getElementById('exportNowButton'), refreshButton: document.getElementById('refreshButton'), minButton: document.getElementById('minButton'), closeButton: document.getElementById('closeButton'), floatingBubbleTab: document.getElementById('floatingBubbleTab'),
   subscriptionList: document.getElementById('subscriptionList'), subscriptionAddForm: document.getElementById('subscriptionAddForm'), subscriptionAddToggle: document.getElementById('subscriptionAddToggle'), subscriptionAddDetails: document.getElementById('subscriptionAddDetails'), subscriptionEditorHost: document.getElementById('subscriptionEditorHost'), subscriptionOrphanNotice: document.getElementById('subscriptionOrphanNotice'), subscriptionOrphanText: document.getElementById('subscriptionOrphanText'), subscriptionOrphanAdopt: document.getElementById('subscriptionOrphanAdopt'), subscriptionOrphanDiscard: document.getElementById('subscriptionOrphanDiscard'), subscriptionSyncError: document.getElementById('subscriptionSyncError'), subscriptionTotalRow: document.getElementById('subscriptionTotalRow'), subscriptionEndedToggle: document.getElementById('subscriptionEndedToggle'), subscriptionCloseEditor: document.getElementById('subscriptionCloseEditor'), subscriptionSheet: document.getElementById('subscriptionSheet'), subscriptionScopeTabs: document.getElementById('subscriptionScopeTabs')
 };
 Object.assign(els, {
@@ -4067,6 +4068,12 @@ function syncSubscriptionEditControls() {
   }
 }
 
+function applyServiceBackground(node, color, custom = false) {
+  const brand = subscriptionUi.serviceBrandColor(color, custom);
+  node.classList.add('service-brand-card');
+  if (brand) node.style.setProperty('--service-card-brand', brand);
+}
+
 // A service's tile wherever subscriptions are drawn: its glyph when tool icons
 // are on, else its initial, on a quiet tint of its brand colour.
 function subscriptionTile(subscription, size = 'md') {
@@ -5025,6 +5032,12 @@ function optionalFiniteNumber(value) {
 
 
 function formatHomeLimitWindowValue(window, showUsed) {
+  if (window?.kind === 'checkin') {
+    const credits = optionalFiniteNumber(window?.credits);
+    return credits !== null && credits > 0
+      ? t('limits.workbuddy.checkinAvailable', { credits: String(credits) })
+      : t('limits.workbuddy.checkinReady');
+  }
   if (window?.planStatus === 'expired') return t('limits.mimo.planExpired');
   if (String(window?.detail || '').toLowerCase() === 'unlimited') return t('settings.thirdparty.unlimited');
   if (isCreditsWindow(window)) {
@@ -5318,7 +5331,11 @@ function renderLimits() {
     }
     nodes.push(renderLimitProviderSolo(id, label, provider, color));
   }
-  nodes.forEach((node, index) => { node.dataset.key = rows[index].id; });
+  nodes.forEach((node, index) => {
+    const { id } = rows[index];
+    node.dataset.key = id;
+    if (typeof applyServiceBackground === 'function') applyServiceBackground(node, limitProviderColor(id));
+  });
   rememberLimitRowShapes(nodes);
   rendererDom.reconcileChildren(els.limitsPanel, nodes);
   animateLimitResets(resetMotionSnapshot);
@@ -7357,6 +7374,16 @@ function homeLimitRows() {
       const legacyHidden = (window) => provider.provider === 'codex' && window?.additional === true
         && state.settings?.showCodexAdditionalLimits === false;
       const shown = (provider.windows || []).filter((window) => !isWindowHidden(provider.provider, window) && !legacyHidden(window));
+      // A balance with per-package deadlines (WorkBuddy credits) puts its
+      // expiry breakdown on the balance window's info tooltip.
+      const expiryDetails = typeof limitWindowsView.limitProviderExpirationEntries === 'function'
+        ? limitWindowsView.limitProviderExpirationEntries(provider)
+        : null;
+      const withExpiryDetails = (window) => (
+        expiryDetails && window?.metric === 'credits'
+          ? { ...window, detailEntries: expiryDetails }
+          : window
+      );
       return {
         ...provider,
         // The reset count follows the card's "Resets" usage item.
@@ -7371,7 +7398,7 @@ function homeLimitRows() {
         ).map((window) => limitProviderPresentationApi.limitProviderHomeWindow(provider, window, {
           formatCompact: (value) => formatCompact(value),
           windows: provider.windows || []
-        }))
+        })).map(withExpiryDetails)
       };
     }),
     providerOptions,
@@ -7386,6 +7413,7 @@ function homeLimitRows() {
     accountPlan: (provider, index, providerEntries) => limitWindowsView.limitAccountPlan(provider, {
       grouped: providerEntries.length > 1
     }),
+    accountExpiry: (provider) => limitWindowsView.limitProviderExpiry(provider)?.text || '',
     accountColor: (provider, id, fallbackColor) => (
       id === 'thirdparty'
         ? limitProviderPresentationApi.thirdPartyAdapterVisual(provider, fallbackColor).color
@@ -7426,6 +7454,10 @@ function homeLimitRows() {
 }
 
 function homeLimitWindowLabel(window, providerId = '', visibleWindows = []) {
+  if (window?.kind === 'checkin') return t('limits.workbuddy.checkin');
+  if (providerId === 'opencode' && window?.kind === 'daily' && window?.showMeter === false && window?.label) {
+    return String(window.label);
+  }
   const providerLabel = limitProviderPresentationApi.limitProviderHomeWindowLabel(providerId, window);
   if (providerLabel) return providerLabel;
   if (providerId === 'codex' && window?.additional === true) {
@@ -7459,6 +7491,25 @@ function homeLimitWindowLabel(window, providerId = '', visibleWindows = []) {
 // 23d 1h") remains the accessible name and the Limits page keeps the wording.
 // A provider's own description has no time to count down, so it stays as is.
 function homeLimitResetText(window, nowMs = Date.now()) {
+  // OpenCode Free reports the UTC day's usage beside its daily turn-over; the
+  // Home row shows the countdown, the rest stays in the tooltip.
+  if (window?.kind === 'daily' && window?.showMeter === false && String(window?.label || '') === 'Free usage') {
+    const description = String(window?.resetDescription || '');
+    const boundary = window?.resetsAt ? formatLimitBoundary(window) || '' : '';
+    const remainingMs = window?.resetsAt
+      ? limitProviderPresentationApi.limitResetRemainingMs(window.resetsAt, nowMs)
+      : null;
+    if (remainingMs !== null) {
+      return {
+        text: limitProviderPresentationApi.limitDurationText(remainingMs),
+        full: [boundary, description].filter(Boolean).join(' · ')
+      };
+    }
+    const parts = description.split('·').map((part) => part.trim()).filter(Boolean);
+    const summary = parts.length > 1 ? parts[parts.length - 1] : description;
+    const compact = summary.replace(/\s+tokens\b/g, '').replace(/\brequests\b/, 'req');
+    return { text: compact, full: description };
+  }
   const full = window?.resetsAt
     ? formatLimitBoundary(window) || ''
     : window?.resetDescription ? t('home.reset', { value: window.resetDescription }) : '';
@@ -7466,6 +7517,20 @@ function homeLimitResetText(window, nowMs = Date.now()) {
     ? limitProviderPresentationApi.limitResetRemainingMs(window.resetsAt, nowMs)
     : null;
   return { text: remainingMs ? limitProviderPresentationApi.limitDurationText(remainingMs) : full, full };
+}
+
+// OpenCode's Free plan lists today's models and draws the free-quota cut-off
+// line under its usage row on Home as well, using the same view as Limits.
+function appendOpencodeFreeUsageDetails(container, row) {
+  if (row?.providerId !== 'opencode') return;
+  const view = window.TokenMonitorOpencodeFreeUsageView;
+  if (!view || typeof view.detailNodes !== 'function') return;
+  for (const limitWindow of row.windows || []) {
+    if (limitWindow?.kind !== 'daily' || limitWindow.showMeter !== false) continue;
+    for (const node of view.detailNodes({ document, t, formatCompact }, limitWindow)) {
+      container.append(node);
+    }
+  }
 }
 
 function renderHomeLimitModule() {
@@ -7512,6 +7577,7 @@ function renderHomeLimitModule() {
     const item = document.createElement('div');
     item.className = 'home-limit-account';
     item.dataset.key = row.key;
+    if (typeof applyServiceBackground === 'function') applyServiceBackground(item, row.color);
     // Monochrome meters reveal the account's colour while it is hovered.
     item.style.setProperty('--home-vendor-color', homeVendorRevealColor(row.color));
     const account = document.createElement('div');
@@ -7544,11 +7610,20 @@ function renderHomeLimitModule() {
     } else {
       account.append(mark, name);
     }
-    if (row.plan) {
+    if (row.plan || row.expiry) {
       const plan = document.createElement('span');
       plan.className = 'home-limit-plan';
-      plan.textContent = row.plan;
-      plan.setAttribute('aria-label', row.plan);
+      if (row.plan) {
+        plan.textContent = row.plan;
+        plan.setAttribute('aria-label', row.plan);
+      }
+      if (row.expiry) {
+        const expiry = document.createElement('span');
+        expiry.className = 'home-limit-plan-expiry';
+        expiry.textContent = row.expiry;
+        expiry.setAttribute('aria-label', row.expiry);
+        plan.append(expiry);
+      }
       account.append(plan);
     }
     // One row per window, on columns the whole card shares: name, reset,
@@ -7652,6 +7727,7 @@ function renderHomeLimitModule() {
       }
       windows.append(metric);
     }
+    if (typeof appendOpencodeFreeUsageDetails === 'function') appendOpencodeFreeUsageDetails(windows, row);
     item.append(account, windows);
     body.append(item);
   }
@@ -7660,6 +7736,10 @@ function renderHomeLimitModule() {
 
 // The classic layouts' label, for their compact pick.
 function classicHomeLimitWindowLabel(window, providerId = '', visibleWindows = []) {
+  if (window?.kind === 'checkin') return t('limits.workbuddy.checkin');
+  if (providerId === 'opencode' && window?.kind === 'daily' && window?.showMeter === false && window?.label) {
+    return String(window.label);
+  }
   const compactLabel = limitProviderPresentationApi.limitProviderCompactWindowLabel(providerId, window, visibleWindows);
   if (compactLabel) return compactLabel;
   if (window?.kind === 'billing') {
@@ -7688,6 +7768,7 @@ function renderClassicHomeLimits(module, body, rows, showBars, applyWarning) {
     const item = document.createElement('div');
     item.className = 'home-limit-account';
     item.dataset.key = row.key;
+    if (typeof applyServiceBackground === 'function') applyServiceBackground(item, row.color);
     const account = document.createElement('div');
     account.className = 'home-limit-account-head';
     const mark = document.createElement('span');
@@ -7698,11 +7779,20 @@ function renderClassicHomeLimits(module, body, rows, showBars, applyWarning) {
     name.className = 'home-list-name';
     name.textContent = row.name;
     account.append(mark, name);
-    if (row.plan) {
+    if (row.plan || row.expiry) {
       const plan = document.createElement('span');
       plan.className = 'home-limit-plan';
-      plan.textContent = row.plan;
-      plan.setAttribute('aria-label', row.plan);
+      if (row.plan) {
+        plan.textContent = row.plan;
+        plan.setAttribute('aria-label', row.plan);
+      }
+      if (row.expiry) {
+        const expiry = document.createElement('span');
+        expiry.className = 'home-limit-plan-expiry';
+        expiry.textContent = row.expiry;
+        expiry.setAttribute('aria-label', row.expiry);
+        plan.append(expiry);
+      }
       account.append(plan);
     }
     const windows = document.createElement('div');
@@ -7752,6 +7842,7 @@ function renderClassicHomeLimits(module, body, rows, showBars, applyWarning) {
       }
       windows.append(metric);
     }
+    if (typeof appendOpencodeFreeUsageDetails === 'function') appendOpencodeFreeUsageDetails(windows, row);
     item.append(account, windows);
     body.append(item);
   }
@@ -8457,7 +8548,8 @@ const widgetSubscriptions = window.TokenMonitorWidgetSubscriptions.createWidgetS
   numberAnimation: () => state.settings?.tokenNumberAnimation,
   homeShell: meta => homeModuleShell('subscriptions', t('home.subscriptions'), 'subscriptions', meta),
   openSubscriptionSheet, subscriptionDisplayAccounts, subscriptionTile, subscriptionRowAccountLabel,
-  subscriptionRecordTitle, subscriptionCurrentPlan, isCreditsWindow, creditsAmount, formatMoney
+  subscriptionRecordTitle, subscriptionCurrentPlan, isCreditsWindow, creditsAmount, formatMoney,
+  serviceBackground: applyServiceBackground
 });
 
 function renderHomeSubscriptionsModule() {
@@ -8486,6 +8578,120 @@ function renderSubscriptionsPanel() {
       monthly: state.homeHistory?.monthly, daily: state.homeHistory?.daily
     }
   });
+}
+
+const SUBSCRIPTION_SUMMARY_LABELS = {
+  fastest: 'summary.item.fastest',
+  strongestCoding: 'summary.item.strongestCoding',
+  strongestDesktop: 'summary.item.strongestDesktop',
+  strongestImageGeneration: 'summary.item.strongestImageGeneration',
+  strongestImageRecognition: 'summary.item.strongestImageRecognition',
+  richestRemaining: 'summary.item.richestRemaining'
+};
+let subscriptionSummaryRenderKey = '';
+
+function subscriptionSummaryStatus(summary) {
+  if (summary.refreshing) return { text: t('summary.status.refreshing'), tone: 'refreshing' };
+  if (summary.source === 'openrouter' && summary.aiStatus === 'ok') return { text: t('summary.status.ai'), tone: 'ai' };
+  if (summary.hasOpenRouterCredential && summary.aiStatus === 'failed') return { text: t('summary.status.failed'), tone: 'warn' };
+  return { text: t('summary.status.local'), tone: 'local' };
+}
+
+function renderSubscriptionSummary() {
+  const panel = els.subscriptionSummaryPanel;
+  if (!panel) return;
+  const summary = state.subscriptionSummary;
+  if (!summary || !Array.isArray(summary.items) || summary.items.length === 0) {
+    panel.classList.add('hidden');
+    if (subscriptionSummaryRenderKey) {
+      subscriptionSummaryRenderKey = '';
+      limitWindowsView?.setDetailTooltip?.(panel, null);
+    }
+    return;
+  }
+  panel.classList.remove('hidden');
+  const status = subscriptionSummaryStatus(summary);
+  const sentences = summary.items.map((item) => String(item?.sentence || '')).filter(Boolean);
+  const detailLines = summary.items.map((item) => {
+    const sentence = String(item?.sentence || '');
+    if (!sentence) return '';
+    const source = String(item?.sourceLabel || item?.providerLabel || '').trim();
+    return source ? `${sentence} · ${t('summary.source', { provider: source })}` : sentence;
+  }).filter(Boolean);
+  const hintKey = !summary.hasOpenRouterCredential ? 'summary.hint.noCredential'
+    : summary.source === 'openrouter' ? 'summary.hint.ai'
+      : summary.aiStatus === 'failed' ? 'summary.hint.failed'
+        : 'summary.hint.local';
+  const hint = hintKey === 'summary.hint.failed'
+    ? t(hintKey, { error: summary.aiError || '' })
+    : t(hintKey);
+  const renderKey = [
+    currentLocale(),
+    summary.signature || '',
+    summary.source || '',
+    summary.aiStatus || '',
+    summary.aiError || '',
+    summary.hasOpenRouterCredential ? '1' : '0',
+    summary.refreshing ? '1' : '0',
+    status.text,
+    sentences.join('\n'),
+    detailLines.join('\n'),
+    hint
+  ].join('|');
+  if (renderKey === subscriptionSummaryRenderKey) return;
+  subscriptionSummaryRenderKey = renderKey;
+  if (els.subscriptionSummaryStatus) {
+    els.subscriptionSummaryStatus.textContent = status.text;
+    els.subscriptionSummaryStatus.dataset.tone = status.tone;
+  }
+  if (els.subscriptionSummaryRefresh) {
+    els.subscriptionSummaryRefresh.classList.toggle('is-refreshing', Boolean(summary.refreshing));
+    els.subscriptionSummaryRefresh.disabled = Boolean(summary.refreshing);
+    els.subscriptionSummaryRefresh.setAttribute('aria-label', t('summary.refresh'));
+  }
+  if (els.subscriptionSummaryList) {
+    const rows = summary.items.map((item) => {
+      const row = document.createElement('div');
+      row.className = 'subscription-summary-row';
+      row.setAttribute('role', 'listitem');
+      const key = document.createElement('span');
+      key.className = 'subscription-summary-key';
+      key.textContent = t(SUBSCRIPTION_SUMMARY_LABELS[item.key] || 'summary.title');
+      const model = document.createElement('span');
+      const available = item.available === true && Boolean(item.modelName);
+      model.className = `subscription-summary-model${available ? '' : ' is-empty'}`;
+      model.textContent = available ? item.modelName : t('summary.unavailable');
+      row.append(key, model);
+      return row;
+    });
+    els.subscriptionSummaryList.replaceChildren(...rows);
+  }
+  const entries = detailLines.map((line) => ({ full: line }));
+  entries.push({ full: hint, caption: true, separated: sentences.length > 0 });
+  entries.push({ full: t('summary.hint.refresh'), caption: true });
+  limitWindowsView?.setDetailTooltip?.(panel, entries, { centered: true });
+}
+
+async function refreshSubscriptionSummary({ manual = false } = {}) {
+  const api = window.tokenMonitor.subscriptionSummary;
+  if (!api) return;
+  if (manual) {
+    if (state.subscriptionSummary?.refreshing) return;
+    if (state.subscriptionSummary) state.subscriptionSummary = { ...state.subscriptionSummary, refreshing: true };
+    renderSubscriptionSummary();
+  }
+  try {
+    const next = manual ? await api.refresh() : await api.get();
+    if (next && typeof next === 'object') {
+      state.subscriptionSummary = next;
+      renderSubscriptionSummary();
+    }
+  } catch (_) {
+    if (manual && state.subscriptionSummary) {
+      state.subscriptionSummary = { ...state.subscriptionSummary, refreshing: false };
+      renderSubscriptionSummary();
+    }
+  }
 }
 
 function renderHome() {
@@ -8641,6 +8847,7 @@ function setRendererSettings(next) {
     allTimeSessions.ensure();
   }
   if (titlesChanged) refreshSessionDetailHeading();
+  if (localeChanged && typeof renderSubscriptionSummary === 'function') renderSubscriptionSummary();
 }
 
 function periodContentAvailability() {
@@ -8700,6 +8907,7 @@ function renderStatsPending() {
   els.fixedPeriodMessage.classList.add('hidden');
   els.sessionToolFilter.classList.add('hidden');
   els.sessionToolSubtotal?.classList.add('hidden');
+  if (typeof renderSubscriptionSummary === 'function') renderSubscriptionSummary();
   els.shell.classList.toggle('session-mode', state.breakdown === 'session');
   els.shell.classList.toggle('home-mode', state.breakdown === 'home');
   els.shell.classList.toggle('subscriptions-mode', state.breakdown === 'subscriptions');
@@ -8861,6 +9069,7 @@ function renderAppContent({ fromSearch = false } = {}) {
     setTotalCost(period.costUsd || 0, period.unpricedTokens);
   }
   renderTokenRate();
+  if (typeof renderSubscriptionSummary === 'function') renderSubscriptionSummary();
   if (!state.refreshBusy && !state.refreshFeedbackTimer) setRefreshButtonState('idle');
   els.shell.classList.toggle('session-mode', state.breakdown === 'session');
   els.shell.classList.toggle('home-mode', state.breakdown === 'home');
@@ -16018,6 +16227,7 @@ async function init() {
     }
   } catch (_) {}
   await refreshStats();
+  if (typeof refreshSubscriptionSummary === 'function') void refreshSubscriptionSummary();
   restartTimer();
   updateTitleFit();
 }
@@ -17394,6 +17604,15 @@ els.appUpdateViewReleaseButton.addEventListener('click', async () => {
   await runAppUpdateAction();
 });
 
+els.subscriptionSummaryRefresh?.addEventListener('click', () => {
+  if (state.subscriptionSummary?.refreshing) return;
+  void refreshSubscriptionSummary({ manual: true });
+});
+window.tokenMonitor.subscriptionSummary?.onState?.((next) => {
+  if (!next || typeof next !== 'object') return;
+  state.subscriptionSummary = next;
+  renderSubscriptionSummary();
+});
 window.tokenMonitor.onSettingsPush?.((next) => {
   if (!next) return;
   state.settingsPushRevision += 1;
@@ -18516,6 +18735,95 @@ let trayLiveRateRepaintTimer = null;
 let lastTrayLiveRatePaintAt = -Infinity;
 let lastCustomTrayFrame = null;
 
+const TRAY_RESET_ALERT_FALLBACK_COLOR = '#ff8a00';
+
+function trayResetAlertBadgeColor(provider) {
+  const id = String(provider || '').trim().toLowerCase();
+  let color;
+  try {
+    color = vendorPresentationApi?.vendorColors?.()[id] || BRAND_VENDOR_COLORS[id] || '';
+  } catch (_) {
+    color = '';
+  }
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!match) return TRAY_RESET_ALERT_FALLBACK_COLOR;
+  const r = Number.parseInt(match[1], 16) / 255;
+  const g = Number.parseInt(match[2], 16) / 255;
+  const b = Number.parseInt(match[3], 16) / 255;
+  const luminance = (0.2126 * r) + (0.7152 * g) + (0.0722 * b);
+  // Near-black marks (OpenCode, Cursor) and near-white ones (Goose) vanish
+  // against white ink on a menu-bar badge, so use the alert orange instead.
+  if (luminance < 0.16 || luminance > 0.72) return TRAY_RESET_ALERT_FALLBACK_COLOR;
+  return color;
+}
+
+function drawTrayResetAlertBadge(ctx, x, y, size, alert) {
+  const margin = Math.max(1, Math.round(size * 0.06));
+  const badgeSize = size - margin * 2;
+  const radius = Math.max(3, Math.round(badgeSize * 0.28));
+  const color = trayResetAlertBadgeColor(alert?.provider);
+  ctx.save();
+  roundedRectPath(ctx, x + margin, y + margin, badgeSize, badgeSize, radius);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, size * 0.035);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.stroke();
+
+  const provider = String(alert?.provider || '').trim().toLowerCase();
+  const image = trayProviderImages[provider];
+  if (image) {
+    const box = badgeSize * 0.66;
+    const inset = x + margin + (badgeSize - box) / 2;
+    // White re-inking keeps the logo legible on every provider colour and in
+    // both light and dark menu bars.
+    paintProviderImage(ctx, image, inset, inset, box, '#ffffff', {
+      standalone: false,
+      platform: state.appInfo?.platform
+    });
+  } else {
+    const letter = (provider || '?').slice(0, 1).toUpperCase();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${Math.round(badgeSize * 0.5)}px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(letter, x + size / 2, y + size / 2 + 1);
+  }
+  ctx.restore();
+}
+
+function renderTrayResetAlertBadges(alerts, height = 44) {
+  if (!Array.isArray(alerts) || alerts.length === 0) return null;
+  const visible = alerts.slice(0, 4);
+  const cell = Math.max(16, Math.round(height));
+  const gap = Math.max(2, Math.round(cell * 0.04));
+  const canvas = document.createElement('canvas');
+  canvas.width = cell * visible.length + gap * (visible.length - 1);
+  canvas.height = cell;
+  const ctx = canvas.getContext('2d');
+  visible.forEach((alert, index) => drawTrayResetAlertBadge(ctx, index * (cell + gap), 0, cell, alert));
+  return canvas.toDataURL('image/png');
+}
+
+let lastTrayResetAlertIconDataUrl;
+let lastTrayResetAlerts = [];
+
+async function applyTrayResetAlertBadges(alerts) {
+  const key = window.TokenMonitorTrayText?.TRAY_RESET_ALERT_ICON_ID;
+  if (!key || !window.tokenMonitor?.setTrayIcons) return;
+  lastTrayResetAlerts = Array.isArray(alerts) ? alerts : [];
+  const dataUrl = renderTrayResetAlertBadges(lastTrayResetAlerts, 44) || null;
+  if (dataUrl === lastTrayResetAlertIconDataUrl) return;
+  lastTrayResetAlertIconDataUrl = dataUrl;
+  try { await window.tokenMonitor.setTrayIcons({ [key]: dataUrl }); } catch (_) {}
+}
+
+// The main process owns the quota snapshot even while this window is hidden
+// (and therefore skipped by the full stats push). It sends the small alert
+// list whenever the set changes so the colored badge stays current without
+// streaming the whole usage snapshot to a hidden renderer.
+window.tokenMonitor.onTrayResetAlert?.((alerts) => { void applyTrayResetAlertBadges(alerts); });
+
 async function maybeUpdateBarsIcon(options = {}) {
   if (options.refreshComposers !== false && isSettingsSurfaceVisible()) {
     refreshTrayComposers(options);
@@ -19039,6 +19347,11 @@ async function deliverTrayProviderIcons(showBadge = state.settings?.showTrayProv
   for (const id of [...Object.keys(icons), ...failed]) trayProviderIconsRequested.add(id);
   trayProviderIconsLoading = new Set();
   // Provider images may unlock a richer bars icon now that they're cached.
+  if (typeof lastTrayResetAlerts !== 'undefined' && lastTrayResetAlerts.length > 0
+    && typeof applyTrayResetAlertBadges === 'function') {
+    lastTrayResetAlertIconDataUrl = undefined;
+    await applyTrayResetAlertBadges(lastTrayResetAlerts);
+  }
   maybeUpdateBarsIcon({ refreshOpenPreview: true });
   renderFloatingBubbleContent();
 }

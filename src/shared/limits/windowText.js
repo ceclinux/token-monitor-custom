@@ -132,6 +132,14 @@
     const metric = normalizedId(window.metric);
     const kind = normalizedId(window.kind);
 
+    // OpenCode Free has no allowance to meter: the Console usage export reports
+    // tokens consumed, so the headline is the amount itself.
+    if (id === 'opencode' && kind === 'daily' && window.showMeter === false) {
+      const used = finite(window.used);
+      const amount = used === null ? '' : (compact ? `${compact(used)} tokens` : `${Math.round(used)} tokens`);
+      return result(amount, '');
+    }
+
     // A spend meter is money already consumed, whatever provider reports it.
     // Keyed on the wire marker rather than an id list, so a provider that grows
     // one does not need a line here.

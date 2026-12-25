@@ -36,6 +36,15 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   discardOrphanedSubscriptions: (hub) => ipcRenderer.invoke('subscriptions:discardOrphans', hub),
   clearSessionUsageArchive: () => ipcRenderer.invoke('sessionUsageArchive:clear'),
   lookupModelPricing: (modelId) => ipcRenderer.invoke('pricing:lookup', modelId),
+  subscriptionSummary: {
+    get: () => ipcRenderer.invoke('subscriptionSummary:get'),
+    refresh: () => ipcRenderer.invoke('subscriptionSummary:refresh'),
+    onState: (callback) => {
+      const listener = (_event, state) => { try { callback(state); } catch (_) {} };
+      ipcRenderer.on('subscriptionSummary:push', listener);
+      return () => ipcRenderer.removeListener('subscriptionSummary:push', listener);
+    }
+  },
   previewAppearance: (patch) => ipcRenderer.invoke('appearance:preview', patch),
   getBackgroundImage: () => ipcRenderer.invoke('appearance:getBackgroundImage'),
   chooseBackgroundImage: () => ipcRenderer.invoke('appearance:chooseBackgroundImage'),
@@ -143,6 +152,11 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
     const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };
     ipcRenderer.on('settings:push', listener);
     return () => ipcRenderer.removeListener('settings:push', listener);
+  },
+  onTrayResetAlert: (callback) => {
+    const listener = (_event, alerts) => { try { callback(alerts); } catch (_) {} };
+    ipcRenderer.on('tray:resetAlert', listener);
+    return () => ipcRenderer.removeListener('tray:resetAlert', listener);
   },
   onNotchCapabilitiesPush: (callback) => {
     const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };

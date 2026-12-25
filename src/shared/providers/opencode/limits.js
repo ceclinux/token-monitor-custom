@@ -6,6 +6,7 @@
 
 const { openCodeCookieAccountKey } = require('./identity');
 const opencodeGoApi = require('./goApi');
+const opencodeFreeUsage = require('./freeUsage');
 const opencodeLimits = require('./goLimits');
 const opencodeProfiles = require('./profiles');
 const opencodeWeb = require('./web');
@@ -224,6 +225,14 @@ async function fetchOpenCodeLimits(options = {}, deps = {}) {
     const goSource = primary.oauth ? 'oauth' : 'api';
     const apiDeps = { env, now: () => nowMs, fetch: deps.fetch, signal: deps.signal };
     const webDeps = opencodeWeb.createProbeDeps({ now: () => nowMs, fetch: deps.fetch, signal: deps.signal, env: deps.env });
+    // Free-plan usage rides the Console OAuth login, which sits in its own
+    // credential row next to (and not behind) the Go API key. Only the
+    // auto-detected account may read this machine's Console login.
+    const consoleOAuth = primary.oauth
+      || (primary.ambient
+        ? (deps.opencodeReadConsoleOAuth || ((e, d) => opencodeGoApi.readConsoleOAuth(e, d)))(env, deps)
+        : null);
+    const fetchFreeUsage = deps.opencodeFetchFreeUsage || ((oauth, d) => opencodeFreeUsage.fetchFreeUsage(oauth, d));
     const [goApi, goWeb, zen] = await Promise.all([
       primary.oauth ? opencodeGoApi.fetchGoOAuth(primary.oauth, apiDeps) : collectGoApi({ ...apiDeps, apiKey: primaryApiKey }),
       cookie ? opencodeWeb.probeWebSource(fetchGoWeb, cookie, webDeps) : null,
@@ -294,6 +303,25 @@ async function fetchOpenCodeLimits(options = {}, deps = {}) {
       if (surfaced) { status = surfaced.status; source = surfaced.source; }
     }
 
+    // No Go grant on this account: show the Console's Free-plan usage in its
+    // place. A failure from the stale Go key is superseded — the Console login
+    // answered, so the card is healthy again. Ask only when the account has no
+    // Go windows, so Go subscribers do not pay for two extra requests.
+    const freeUsage = consoleOAuth && !windows.some((window) => window.productId === 'go')
+      ? await fetchFreeUsage(consoleOAuth, apiDeps)
+      : null;
+    let freeUsageApplied = false;
+    if (freeUsage && freeUsage.status === 'ok' && freeUsage.windows.length > 0
+      && !windows.some((window) => window.productId === 'go')) {
+      windows.push(...freeUsage.windows.map((window) => ({ ...window, source: 'web', productId: 'free' })));
+      freeUsageApplied = true;
+      if (status !== 'ok') {
+        status = 'ok';
+        source = 'web';
+        if (!accountLabel) accountLabel = 'Free';
+      }
+    }
+
     // A failed API probe still names its account: the key identifies it, so a
     // 401 or a rate limit must not leave an empty accountKey that matches
     // nothing already stored on the Hub.
@@ -303,6 +331,7 @@ async function fetchOpenCodeLimits(options = {}, deps = {}) {
     // cookie's workspace identity wins above, so without this a device holding
     // only the key would never group with the account it belongs to.
     const apiAlias = goApi.identity ? hashKey('opencode', goApi.identity) : '';
+    const freeAlias = freeUsage?.identity ? hashKey('opencode', freeUsage.identity) : '';
     return finish(normalizeLimitProvider({
       provider: 'opencode',
       // The account this row is for, whether or not more than one exists. Left
@@ -313,7 +342,7 @@ async function fetchOpenCodeLimits(options = {}, deps = {}) {
       accountName: primary.name || '',
       accountKey,
       webAccountKey,
-      accountKeyAliases: [...webIdentity.aliases, apiAlias].filter(Boolean),
+      accountKeyAliases: [...webIdentity.aliases, apiAlias, ...(freeUsageApplied && freeAlias ? [freeAlias] : [])].filter(Boolean),
       accountLabel,
       source,
       sourceDetail: OPENCODE_COMPONENT_PROVENANCE_DETAIL,
@@ -338,7 +367,7 @@ async function fetchOpenCodeLimits(options = {}, deps = {}) {
       fetchZen,
       nowMs,
       updatedAt,
-      { apiKey: profile.apiKey, oauth: profile.oauth, collectGoApi, deps }
+      { apiKey: profile.apiKey, oauth: profile.oauth, collectGoApi, deps, ambient: profile.ambient }
     ))
   );
   for (const provider of results) {
@@ -372,13 +401,23 @@ async function fetchOpenCodeProfile(name, cookie, fetchGoWeb, fetchZen, nowMs, u
       (async () => {
         const apiDeps = { now: () => nowMs, fetch: api.deps?.fetch, signal: api.deps?.signal, env: api.deps?.env || process.env };
         const webDeps = opencodeWeb.createProbeDeps(apiDeps);
+        const consoleOAuth = api.oauth
+          || (api.ambient
+            ? (api.deps?.opencodeReadConsoleOAuth || ((e, d) => opencodeGoApi.readConsoleOAuth(e, d)))(apiDeps.env, api.deps || {})
+            : null);
+        const fetchFreeUsage = api.deps?.opencodeFetchFreeUsage || ((oauth, d) => opencodeFreeUsage.fetchFreeUsage(oauth, d));
         const [goWeb, zen, goApi] = await Promise.all([
           cookie ? opencodeWeb.probeWebSource(fetchGoWeb, cookie, webDeps) : null,
           cookie ? opencodeWeb.probeWebSource(fetchZen, cookie, webDeps) : null,
           api.oauth ? opencodeGoApi.fetchGoOAuth(api.oauth, apiDeps)
             : api.apiKey ? api.collectGoApi({ ...apiDeps, apiKey: api.apiKey }) : null
         ]);
-        return { goWeb, zen, goApi };
+        const hasGoWindows = Boolean(goApi && goApi.status === 'ok' && goApi.windows.length > 0)
+          || Boolean(goWeb && goWeb.status === 'ok' && goWeb.windows.length > 0);
+        const freeUsage = consoleOAuth && !hasGoWindows
+          ? await fetchFreeUsage(consoleOAuth, apiDeps)
+          : null;
+        return { goWeb, zen, goApi, freeUsage };
       })(),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error('timeout')), PROFILE_TIMEOUT_MS);
@@ -386,7 +425,7 @@ async function fetchOpenCodeProfile(name, cookie, fetchGoWeb, fetchZen, nowMs, u
     ]);
     clearTimeout(timer);
 
-    const { goWeb, zen, goApi } = result;
+    const { goWeb, zen, goApi, freeUsage } = result;
     const windows = [];
     let status = 'notConfigured';
     let planLabel = '';
@@ -431,6 +470,18 @@ async function fetchOpenCodeProfile(name, cookie, fetchGoWeb, fetchZen, nowMs, u
       source = failure.source;
     }
 
+    let freeUsageApplied = false;
+    if (freeUsage && freeUsage.status === 'ok' && freeUsage.windows.length > 0
+      && !windows.some((window) => window.productId === 'go')) {
+      windows.push(...freeUsage.windows.map((window) => ({ ...window, source: 'web', productId: 'free' })));
+      freeUsageApplied = true;
+      if (status !== 'ok') {
+        status = 'ok';
+        source = 'web';
+        if (!planLabel) planLabel = 'Free';
+      }
+    }
+
     // Stable accountKey derived from workspaceId (preferred), then the key, then
     // the cookie hash — never from the user-editable profile name, so the same
     // account is identified consistently across machines and renames. The key
@@ -441,6 +492,7 @@ async function fetchOpenCodeProfile(name, cookie, fetchGoWeb, fetchZen, nowMs, u
       accountKey = openCodeCookieAccountKey(cookie);
     }
     const boundKeyAlias = accountKey === keyIdentity ? '' : keyIdentity;
+    const freeAlias = freeUsage?.identity ? hashKey('opencode', freeUsage.identity) : '';
 
     return normalizeLimitProvider({
       provider: 'opencode',
@@ -451,7 +503,7 @@ async function fetchOpenCodeProfile(name, cookie, fetchGoWeb, fetchZen, nowMs, u
       // device's identity win over a real workspace id — deciding an account's
       // canonical identity by which devices happen to be online.
       webAccountKey: webIdentity.accountKey,
-      accountKeyAliases: [...webIdentity.aliases, boundKeyAlias].filter(Boolean),
+      accountKeyAliases: [...webIdentity.aliases, boundKeyAlias, ...(freeUsageApplied && freeAlias ? [freeAlias] : [])].filter(Boolean),
       accountName: name,
       // Keep accountLabel as the profile name for pre-accountName renderers.
       // New renderers use planLabel for Go/Zen and accountName for identity.

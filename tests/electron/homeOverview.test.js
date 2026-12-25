@@ -1594,3 +1594,47 @@ test('Home lists Antigravity disabled grouped lanes without a meter, like the Li
   assert.deepEqual(homeLimitAccounts([{ providerId: 'antigravity', windows }], 3, { compact: true })[0].windows.map((window) => window.label), ['Gemini 5-hour']);
   assert.deepEqual(homeLimitAccounts([{ providerId: 'codex', windows }])[0].windows.map((window) => window.label), ['Gemini 5-hour']);
 });
+
+
+test('Home adds an active unclaimed WorkBuddy check-in reminder beside the credits window', () => {
+  const credits = { kind: 'billing', metric: 'credits', currency: 'CREDITS', remaining: 100, remainingPercent: 50 };
+  const resetsAt = '2026-12-21T16:00:00.000Z';
+  const checkin = { active: true, todayCheckedIn: false, credits: 75, streakDays: 2, resetsAt };
+  const [row] = homeLimitAccounts([{ providerId: 'workbuddy', windows: [credits], checkin }]);
+  assert.deepEqual(row.windows.map((window) => window.kind), ['billing', 'checkin']);
+  assert.equal(row.windows[1].credits, 75);
+  assert.equal(row.windows[1].remainingPercent, null);
+  assert.equal(row.windows[1].showMeter, false);
+  assert.equal(row.windows[1].resetsAt, resetsAt);
+  const [compact] = homeLimitAccounts([{ providerId: 'workbuddy', windows: [credits], checkin }], 3, { compact: true });
+  assert.deepEqual(compact.windows.map((window) => window.kind), ['billing', 'checkin']);
+  for (const skipped of [
+    { ...checkin, todayCheckedIn: true },
+    { ...checkin, active: false },
+    null
+  ]) {
+    const [withoutReminder] = homeLimitAccounts([{ providerId: 'workbuddy', windows: [credits], checkin: skipped }]);
+    assert.deepEqual(withoutReminder.windows.map((window) => window.kind), ['billing']);
+  }
+});
+
+test('Home check-in reminders pass through provider normalization per WorkBuddy account', () => {
+  const resetsAt = '2026-12-21T16:00:00.000Z';
+  const credits = { kind: 'billing', metric: 'credits', currency: 'CREDITS', remaining: 100, remainingPercent: 50 };
+  const providers = [
+    normalizeLimitProvider({ provider: 'workbuddy', accountKey: 'a', status: 'ok', windows: [credits],
+      checkin: { active: true, todayCheckedIn: false, credits: 25, resetsAt } }),
+    normalizeLimitProvider({ provider: 'workbuddy', accountKey: 'b', status: 'ok', windows: [credits],
+      checkin: { active: true, todayCheckedIn: true, credits: 25, resetsAt } })
+  ];
+  const rows = homeLimitAccountsForProviders({
+    providers,
+    providerOptions: [{ id: 'workbuddy', label: 'WorkBuddy' }],
+    enabledProviderIds: ['workbuddy'],
+    limit: 3
+  });
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.find((row) => row.key === 'workbuddy:a').windows.map((window) => window.kind), ['billing', 'checkin']);
+  assert.equal(rows.find((row) => row.key === 'workbuddy:a').windows[1].credits, 25);
+  assert.deepEqual(rows.find((row) => row.key === 'workbuddy:b').windows.map((window) => window.kind), ['billing']);
+});

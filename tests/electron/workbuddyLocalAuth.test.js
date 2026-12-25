@@ -384,8 +384,12 @@ test('WorkBuddy local auth rejects an app session switch during a billing reques
 test('WorkBuddy local auth accepts only the exact production billing host', () => {
   const personal = 'https://copilot.tencent.com/v2/billing/meter/get-user-resource';
   const enterprise = 'https://copilot.tencent.com/v2/billing/meter/get-enterprise-user-usage';
+  const checkin = 'https://copilot.tencent.com/v2/billing/meter/checkin-activity-status';
   assert.equal(isAllowedWorkbuddyApiUrl(personal, 'POST'), true);
   assert.equal(isAllowedWorkbuddyApiUrl(enterprise, 'post'), true);
+  assert.equal(isAllowedWorkbuddyApiUrl(checkin, 'POST'), true);
+  assert.equal(isAllowedWorkbuddyApiUrl(checkin, 'GET'), false);
+  assert.equal(isAllowedWorkbuddyApiUrl('https://www.workbuddy.ai/v2/billing/meter/checkin-activity-status', 'POST'), false);
   assert.equal(isAllowedWorkbuddyApiUrl(personal, 'GET'), false);
   assert.equal(isAllowedWorkbuddyApiUrl('https://copilot.tencent.com/v2/billing/meter/other', 'POST'), false);
   assert.equal(isAllowedWorkbuddyApiUrl(`${personal}?next=other`, 'POST'), false);
@@ -620,9 +624,11 @@ test('WorkBuddy AI local billing rejects exact-host/path escape routes and wrong
       fetch: async () => { calls += 1; return { ok: true, status: 200 }; } });
     const info = auth.getSessionInfos().find((info) => info.realm === 'ai');
     for (const path of ['/billing/meter/get-user-resource', '/v2/billing/meter/get-user-resource',
-      '/billing/meter/get-enterprise-user-usage', '/v2/billing/meter/get-enterprise-user-usage']) {
+      '/billing/meter/get-enterprise-user-usage', '/v2/billing/meter/get-enterprise-user-usage',
+      '/billing/meter/checkin-activity-status', '/v2/billing/meter/checkin-activity-status']) {
       assert.equal(isAllowedWorkbuddyApiUrl(`https://www.workbuddy.ai${path}`, 'POST', 'ai'), true);
       assert.equal(isAllowedWorkbuddyApiUrl(`https://copilot.tencent.com${path}`, 'POST', 'ai'), false);
+      if (path.includes('checkin')) assert.equal(isAllowedWorkbuddyApiUrl(`https://www.workbuddy.ai${path}`, 'POST'), false);
     }
     for (const url of ['https://www.workbuddy.ai.evil.test/billing/meter/get-user-resource',
       'https://www.workbuddy.ai:444/billing/meter/get-user-resource',

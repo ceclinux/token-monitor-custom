@@ -220,6 +220,19 @@
       : t('subscription.tooltip.daysLeft', { days });
   }
 
+  function expiryText(t, locale, subscription, today = subscriptionApi.todayString()) {
+    const boundary = subscriptionApi.subscriptionExpiry?.(subscription, today);
+    if (!boundary?.date) return '';
+    const key = boundary.status === 'scheduled'
+      ? 'subscriptions.record.startsOn'
+      : boundary.status === 'ended'
+        ? 'subscriptions.record.endedOn'
+        : boundary.status === 'cancelling'
+          ? 'settings.subscriptions.endsOn'
+          : 'settings.subscriptions.renewsOn';
+    return t(key, { date: shortDateText(locale, boundary.date) });
+  }
+
   function localDate(dateString) {
     const [year, month, day] = String(dateString).split('-').map(Number);
     if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
@@ -345,6 +358,7 @@
     dayText,
     daysText,
     elapsedText,
+    expiryText,
     paidToDateText,
     writeErrorKey,
     frequencyText,
