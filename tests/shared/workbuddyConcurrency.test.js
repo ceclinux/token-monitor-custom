@@ -133,7 +133,8 @@ test('WorkBuddy shares the provider budget across waves so stalled first account
       resolved.push(account.id);
       if (Number(account.id.slice(5)) < 4) { firstSignals.push(signal); return new Promise(() => {}); }
       return { accessToken: account.id };
-    }, fetch: async (_, init) => {
+    }, fetch: async (url, init) => {
+      if (String(url).endsWith('/checkin-activity-status')) return { ok: true, status: 200, json: async () => ({}) };
       if (init.headers.Authorization === 'Bearer user-11') {
         await new Promise((resolve) => setTimeout(resolve, budgetMs / 3 - 1));
       }

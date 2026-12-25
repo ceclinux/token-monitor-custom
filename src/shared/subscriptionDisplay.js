@@ -832,6 +832,20 @@
     return 'ended';
   }
 
+  // The date a row and its tooltip show: when the running plan next renews,
+  // when a stopping one ends, when a scheduled one starts, or when an ended
+  // one stopped.
+  function subscriptionExpiry(subscription, today = todayString()) {
+    if (isTopUp(subscription)) return null;
+    const status = subscriptionStatus(subscription, today);
+    const date = status === 'scheduled'
+      ? scheduledStartDate(subscription, today)
+      : status === 'ended'
+        ? coverageStopDate(subscription)
+        : coverageEndDate(subscription, today);
+    return date ? { date, status } : null;
+  }
+
   // Progress through the current billing cycle for an active/cancelling plan.
   function currentCycleProgress(subscription, today = todayString()) {
     if (isTopUp(subscription)) return null;
@@ -1185,6 +1199,10 @@
       // Missing credentials cannot rotate it into a sibling's identity, so a
       // saved key never heals through email/name or sole-account fallback.
       if (subscription?.provider === 'workbuddy') return null;
+      // Codex keys identify one workspace, while the same email can belong to
+      // personal and Business workspaces. A keyed record with an email must not
+      // move to another workspace through email or sole-account fallback.
+      if (provider === 'codex' && binding.accountEmail) return null;
     }
     // The same Devin login can belong to multiple quota organizations.
     if (binding.accountEmail && !isDevin) {
@@ -1671,6 +1689,7 @@
     subscribedMonths,
     settlePeriodDrafts,
     subscriptionDocument,
+    subscriptionExpiry,
     subscriptionPeriods,
     subscriptionStatus,
     todayString,
