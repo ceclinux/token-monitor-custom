@@ -554,6 +554,47 @@ test('Limits group counts only genuine accounts when both credentials are unavai
   assert.ok(signIn.text.includes('Not signed in'), signIn.text);
 });
 
+test('WorkBuddy check-in draws one reminder row per unclaimed account and none when claimed', () => {
+  const resetsAt = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const account = (key, checkin) => normalizeLimitProvider({
+    provider: 'workbuddy', accountKey: key, status: 'ok', region: 'cn',
+    windows: [{ kind: 'billing', metric: 'credits', currency: 'CREDITS', used: 20, remaining: 80, limit: 100 }],
+    ...(checkin ? { checkin } : {})
+  });
+  const unclaimed = { active: true, todayCheckedIn: false, credits: 75, resetsAt };
+  const claimed = { active: true, todayCheckedIn: true, credits: 75, resetsAt };
+  const view = dockView({ workbuddyQuotaTotalEnabled: true });
+
+  const solo = view.renderLimitProviderSolo('workbuddy', 'WorkBuddy', account('a', unclaimed), '#12B7F5');
+  const row = solo.find('limit-window-checkin');
+  assert.ok(row, solo.text);
+  assert.equal(row.classNames.has('limit-window-note'), true);
+  assert.equal(row.classNames.has('limit-window-wide'), true);
+  assert.ok(row.text.includes('Daily check-in'), row.text);
+  assert.ok(row.text.includes('75 credits available'), row.text);
+  assert.match(row.text, /Reset /);
+  assert.equal(row.dataset.usageItem, undefined, 'reminder stays out of the hidden usage items');
+  const hiddenItems = view.limitProviderUsageItems([account('a', unclaimed)], '#12B7F5');
+  assert.equal([...hiddenItems.keys()].some((id) => String(id).includes('checkin')), false);
+
+  const claimedRow = view.renderLimitProviderSolo('workbuddy', 'WorkBuddy', account('a', claimed), '#12B7F5');
+  assert.equal(claimedRow.find('limit-window-checkin'), null);
+  const inactiveRow = view.renderLimitProviderSolo('workbuddy', 'WorkBuddy', account('a', { ...unclaimed, active: false }), '#12B7F5');
+  assert.equal(inactiveRow.find('limit-window-checkin'), null);
+
+  const group = view.renderLimitProviderGroup('workbuddy', 'WorkBuddy',
+    [account('a', unclaimed), account('b', unclaimed)], '#12B7F5');
+  assert.equal(group.children[1].className, 'limit-windows');
+  assert.equal(group.children[1].find('limit-window-checkin'), null,
+    'the group total leaves the reminder to the account rows');
+  const reminders = [...group.walk()].filter((node) => node.classNames.has('limit-window-checkin'));
+  assert.equal(reminders.length, 2);
+  const mixed = view.renderLimitProviderGroup('workbuddy', 'WorkBuddy',
+    [account('a', unclaimed), account('b', claimed)], '#12B7F5');
+  const mixedReminders = [...mixed.walk()].filter((node) => node.classNames.has('limit-window-checkin'));
+  assert.equal(mixedReminders.length, 1);
+});
+
 test('WorkBuddy group draws a healthy total plus independent accounts and omits partial totals', () => {
   const rows = ['one', 'two'].map((accountKey) => normalizeLimitProvider({
     provider: 'workbuddy', accountKey, accountName: 'Same nickname', region: 'cn', status: 'ok',

@@ -78,8 +78,11 @@ function codexPlanLabelFromParts(...parts) {
     free: 'Free',
     plus: 'Plus',
     max: 'Max',
-    team: 'Team',
-    teams: 'Team',
+    // ChatGPT still reports the Business plan as `team` on usage endpoints;
+    // accounts/check labels the same workspace plan_display_name: "Business".
+    team: 'Business',
+    teams: 'Business',
+    business: 'Business',
     enterprise: 'Enterprise',
     'enterprise cbp usage based': 'Enterprise',
     'self serve business usage based': 'Business'

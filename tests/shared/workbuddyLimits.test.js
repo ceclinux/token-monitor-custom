@@ -6,9 +6,12 @@ const test = require('node:test');
 const {
   WORKBUDDY_DEFAULT_ENDPOINT,
   fetchWorkbuddyLimits,
+  nextWorkbuddyCheckinResetMs,
   parseEnterpriseUsage,
   parsePersonalUsage,
-  workbuddyAccountKey
+  parseWorkbuddyCheckin,
+  workbuddyAccountKey,
+  workbuddyCheckinPaths
 } = require('../../src/shared/providers/workbuddy/limits');
 const { collectLimitsOnce } = require('../../src/shared/limits/collector');
 
@@ -309,7 +312,7 @@ test('fetchWorkbuddyLimits sends the private personal billing request without ex
     }
   );
 
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
   assert.equal(requests[0].url, `${WORKBUDDY_DEFAULT_ENDPOINT}/v2/billing/meter/get-user-resource`);
   assert.equal(requests[0].init.method, 'POST');
   assert.equal(requests[0].init.redirect, 'error');
@@ -319,6 +322,17 @@ test('fetchWorkbuddyLimits sends the private personal billing request without ex
   assert.equal(requests[0].init.headers['X-Department-Info'], 'Engineering');
   assert.equal(requests[0].init.headers['Accept-Language'], 'en');
   assert.deepEqual(JSON.parse(requests[0].init.body), EXPECTED_PERSONAL_REQUEST_BODY);
+  assert.equal(requests[1].url, `${WORKBUDDY_DEFAULT_ENDPOINT}/v2/billing/meter/checkin-activity-status`);
+  assert.equal(requests[1].init.method, 'POST');
+  assert.equal(requests[1].init.redirect, 'error');
+  assert.equal(requests[1].init.headers.Authorization, 'Bearer fixture-access-token');
+  assert.equal(requests[1].init.headers['X-User-Id'], 'user-123');
+  assert.equal(requests[1].init.headers['X-Domain'], 'copilot.tencent.com');
+  assert.equal(requests[1].init.headers.Accept, 'application/json');
+  assert.equal(requests[1].init.headers['Content-Type'], 'application/json');
+  assert.equal(requests[1].init.headers['Accept-Language'], 'en');
+  assert.deepEqual(JSON.parse(requests[1].init.body), {});
+  assert.equal('checkin' in provider, false, 'a response without an active campaign carries no reminder');
   assert.equal(provider.provider, 'workbuddy');
   assert.equal(provider.status, 'ok');
   assert.equal(provider.source, 'api');
@@ -371,13 +385,18 @@ test('fetchWorkbuddyLimits uses the WorkBuddy app session without asking users f
     }
   );
 
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
   assert.equal(requests[0].url, 'https://copilot.tencent.com/v2/billing/meter/get-user-resource');
   assert.equal(requests[0].init.redirect, 'error');
   assert.equal(requests[0].init.headers.Authorization, undefined);
   assert.equal(requests[0].init.headers.Cookie, undefined);
   assert.equal(requests[0].init.headers['X-User-Id'], undefined);
   assert.deepEqual(JSON.parse(requests[0].init.body), EXPECTED_PERSONAL_REQUEST_BODY);
+  assert.equal(requests[1].url, 'https://copilot.tencent.com/v2/billing/meter/checkin-activity-status');
+  assert.equal(requests[1].init.headers.Authorization, undefined);
+  assert.equal(requests[1].init.headers.Cookie, undefined);
+  assert.equal(requests[1].init.headers['X-User-Id'], undefined);
+  assert.deepEqual(JSON.parse(requests[1].init.body), {});
   assert.equal(provider.status, 'ok');
   assert.equal(provider.source, 'local');
   assert.equal(provider.sourceDetail, 'app');
@@ -510,7 +529,10 @@ test('WorkBuddy always uses the official production billing endpoint', async () 
       return response({ data: { Response: { Data: { Accounts: [] } } } });
     }
   });
-  assert.deepEqual(requests, [`${WORKBUDDY_DEFAULT_ENDPOINT}/v2/billing/meter/get-user-resource`]);
+  assert.deepEqual(requests, [
+    `${WORKBUDDY_DEFAULT_ENDPOINT}/v2/billing/meter/get-user-resource`,
+    `${WORKBUDDY_DEFAULT_ENDPOINT}/v2/billing/meter/checkin-activity-status`
+  ]);
 });
 
 test('WorkBuddy account identity prefers authentication identity over response accountId', () => {
@@ -787,8 +809,10 @@ test('WorkBuddy combines distinct local/managed realms and retains encrypted loc
   assert.equal(rows[2].actionRequired, 'appSessionEncrypted');
   assert.equal(rows[2].accountKey, localCn.accountKey);
   assert.deepEqual(requests.map((request) => request.url).sort(), [
+    'https://copilot.tencent.com/v2/billing/meter/checkin-activity-status',
     'https://copilot.tencent.com/v2/billing/meter/get-user-resource',
-    'https://www.workbuddy.ai/billing/meter/get-user-resource'
+    'https://www.workbuddy.ai/billing/meter/get-user-resource',
+    'https://www.workbuddy.ai/v2/billing/meter/checkin-activity-status'
   ]);
 });
 
@@ -811,7 +835,8 @@ test('WorkBuddy managed 401 refresh awaits persisted rotation and retries with t
         return quotaResponse();
       } });
     assert.equal(rows[0].status, 'ok');
-    assert.deepEqual(events, ['resolve', 'Bearer old-token', 'refresh', 'persist', 'Bearer rotated-token']);
+    assert.deepEqual(events, ['resolve', 'Bearer old-token', 'refresh', 'persist',
+      'Bearer rotated-token', 'Bearer rotated-token']);
     assert.equal(rows[0].accountKey, account.accountKey);
   }
 });
@@ -858,9 +883,17 @@ test('WorkBuddy AI billing falls back only on HTTP 404 and never crosses realms'
     assert.ok(requests.every((url) => url.startsWith('https://www.workbuddy.ai/')));
     if (status === 404) {
       assert.deepEqual(requests, ['https://www.workbuddy.ai/billing/meter/get-user-resource',
-        'https://www.workbuddy.ai/v2/billing/meter/get-user-resource']);
+        'https://www.workbuddy.ai/v2/billing/meter/get-user-resource',
+        'https://www.workbuddy.ai/v2/billing/meter/checkin-activity-status']);
       assert.equal(rows[0].status, 'ok');
-    } else assert.ok(requests.every((url) => url === 'https://www.workbuddy.ai/billing/meter/get-user-resource'));
+    } else {
+      // A 401 rotates once and retries billing; any check-in probe that follows
+      // still belongs to the AI realm and never crosses hosts.
+      assert.ok(requests.every((url) => url === 'https://www.workbuddy.ai/billing/meter/get-user-resource'
+        || url === 'https://www.workbuddy.ai/v2/billing/meter/get-user-resource'
+        || url === 'https://www.workbuddy.ai/v2/billing/meter/checkin-activity-status'));
+      if (status !== 401) assert.equal(rows[0].status, status === 403 ? 'unauthorized' : status === 429 ? 'sourceRateLimited' : 'unavailable');
+    }
   }
   for (const [realm, domain] of [['cn', 'www.workbuddy.ai'], ['ai', 'www.codebuddy.cn'], ['ai', 'attacker.example']]) {
     const rows = await fetchWorkbuddyLimits({ workbuddyManagedAccounts: [managedAccount('user', realm)] }, {
@@ -986,7 +1019,137 @@ test('managed enterprise billing with a Chinese department dispatches Fetch-comp
       return response({ data: { limitNum: 100, credit: 20 } });
     }
   });
-  assert.equal(dispatched, 1);
+  assert.equal(dispatched, 2);
   assert.equal(result[0].accountKey, workbuddyAccountKey(identity));
   assert.equal(result[0].status, 'ok');
+});
+
+
+test('parseWorkbuddyCheckin normalizes only an active unclaimed Beijing day', () => {
+  const now = Date.parse('2026-12-21T01:12:04.382Z');
+  assert.deepEqual(parseWorkbuddyCheckin({
+    active: true,
+    today_checked_in: false,
+    streak_days: 2,
+    cumulative_days: 3,
+    today_credit: 25
+  }, now), {
+    active: true,
+    todayCheckedIn: false,
+    credits: 25,
+    streakDays: 2,
+    cumulativeDays: 3,
+    resetsAt: '2026-12-21T16:00:00.000Z'
+  });
+  assert.deepEqual(parseWorkbuddyCheckin({ data: {
+    active: true,
+    today_checked_in: false,
+    daily_credit: 75
+  } }, now), {
+    active: true,
+    todayCheckedIn: false,
+    credits: 75,
+    resetsAt: '2026-12-21T16:00:00.000Z'
+  });
+  assert.equal(parseWorkbuddyCheckin({ active: false, today_checked_in: false, today_credit: 25 }, now), null);
+  assert.equal(parseWorkbuddyCheckin({ active: true, today_checked_in: true, today_credit: 25 }, now), null);
+  assert.equal(parseWorkbuddyCheckin({ active: true, today_checked_in: false, today_credit: -1 }, now).credits, undefined);
+  assert.equal(parseWorkbuddyCheckin(null, now), null);
+});
+
+test('workbuddyCheckinPaths follow realm and the Beijing check-in boundary uses UTC+8 midnight', () => {
+  assert.deepEqual(workbuddyCheckinPaths('cn'), ['/v2/billing/meter/checkin-activity-status']);
+  assert.deepEqual(workbuddyCheckinPaths('ai'), [
+    '/v2/billing/meter/checkin-activity-status',
+    '/billing/meter/checkin-activity-status'
+  ]);
+  assert.equal(
+    new Date(nextWorkbuddyCheckinResetMs(Date.parse('2026-12-21T15:59:59.999Z'))).toISOString(),
+    '2026-12-21T16:00:00.000Z'
+  );
+  assert.equal(
+    new Date(nextWorkbuddyCheckinResetMs(Date.parse('2026-12-21T16:00:00.000Z'))).toISOString(),
+    '2026-12-22T16:00:00.000Z'
+  );
+});
+
+test('fetchWorkbuddyLimits attaches only an unclaimed check-in reminder and survives status failures', async () => {
+  const now = Date.parse('2026-12-21T01:12:04.382Z');
+  const quota = () => response({ data: { Response: { Data: { Accounts: [{
+    Status: 0, CycleCapacitySizePrecise: 100, CycleCapacityRemainPrecise: 70
+  }] } } } });
+  for (const [checkinBody, expected] of [
+    [{ active: true, today_checked_in: false, streak_days: 2, cumulative_days: 3, today_credit: 75 }, {
+      active: true, todayCheckedIn: false, credits: 75, streakDays: 2, cumulativeDays: 3,
+      resetsAt: '2026-12-21T16:00:00.000Z'
+    }],
+    [{ active: true, today_checked_in: true, streak_days: 3, cumulative_days: 4, today_credit: 25 }, null],
+    [{ active: false, today_checked_in: false, today_credit: 25 }, null]
+  ]) {
+    const requests = [];
+    const provider = await fetchWorkbuddyLimits({ workbuddyAccessToken: 'fixture-token', workbuddyUserId: 'user-123' }, {
+      env: {}, now: () => now,
+      fetch: async (url, init) => {
+        requests.push({ url: String(url), init });
+        return String(url).endsWith('/checkin-activity-status') ? response(checkinBody) : quota();
+      }
+    });
+    assert.equal(provider.status, 'ok');
+    assert.equal(provider.windows[0].remaining, 70);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].init.headers.Authorization, 'Bearer fixture-token');
+    assert.deepEqual(JSON.parse(requests[1].init.body), {});
+    if (expected) assert.deepEqual(provider.checkin, expected);
+    else assert.equal('checkin' in provider, false);
+  }
+
+  const failed = await fetchWorkbuddyLimits({ workbuddyAccessToken: 'fixture-token' }, {
+    env: {}, now: () => now,
+    fetch: async (url) => String(url).endsWith('/checkin-activity-status')
+      ? response({ error: 'private checkin detail' }, 503)
+      : quota()
+  });
+  assert.equal(failed.status, 'ok');
+  assert.equal(failed.windows[0].remaining, 70);
+  assert.equal('checkin' in failed, false);
+  assert.doesNotMatch(JSON.stringify(failed), /private checkin detail/);
+});
+
+test('WorkBuddy AI check-in status falls back to the unversioned path only on 404', async () => {
+  const account = managedAccount('user', 'ai');
+  const now = Date.parse('2026-12-21T01:12:04.382Z');
+  for (const status of [404, 500]) {
+    const paths = [];
+    const [row] = await fetchWorkbuddyLimits({ workbuddyManagedAccounts: [account] }, {
+      env: {}, now: () => now,
+      resolveWorkbuddyManagedCredential: async () => ({ accessToken: 'ai-token', domain: account.domain }),
+      fetch: async (url, _init) => {
+        const path = new URL(String(url)).pathname;
+        paths.push(path);
+        if (path.includes('checkin-activity-status')) {
+          if (path === '/v2/billing/meter/checkin-activity-status') {
+            return status === 404 ? response({}, 404) : response({}, 500);
+          }
+          return response({ active: true, today_checked_in: false, today_credit: 50 });
+        }
+        return quotaResponse();
+      }
+    });
+    assert.equal(row.status, 'ok');
+    if (status === 404) {
+      assert.deepEqual(paths, [
+        '/billing/meter/get-user-resource',
+        '/v2/billing/meter/checkin-activity-status',
+        '/billing/meter/checkin-activity-status'
+      ]);
+      assert.equal(row.checkin.credits, 50);
+      assert.equal(row.checkin.resetsAt, '2026-12-21T16:00:00.000Z');
+    } else {
+      assert.deepEqual(paths, [
+        '/billing/meter/get-user-resource',
+        '/v2/billing/meter/checkin-activity-status'
+      ]);
+      assert.equal('checkin' in row, false);
+    }
+  }
 });

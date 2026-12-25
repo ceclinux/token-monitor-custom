@@ -4693,6 +4693,40 @@ input.tm-ui-input:focus,
   text-overflow: clip;
 }
 .total-number[data-token-number-animation="roll"] { overflow: visible; }
+/* A handwritten-manuscript number: Snell Roundhand Black ships with macOS,
+   so the script face costs nothing and stays crisp at display sizes. The
+   "TOTAL TOKENS" label keeps the UI's own typeface. */
+#totalTokens {
+  font-family: "Snell Roundhand", "Apple Chancery", "Zapfino", cursive;
+  font-weight: 900;
+  font-style: normal;
+  padding-inline-end: 0.06em;
+  /* Script ascenders and descenders sit outside the em box; give the face the
+     room its flourishes need instead of clipping them against the roll mask. */
+  padding-block: 0.06em 0.12em;
+  font-size: clamp(28px, 9.6vw, 41px);
+  line-height: 1.18;
+  letter-spacing: 0.01em;
+}
+.total-tokens-label {
+  color: var(--readable-muted);
+  font-size: 1em;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+}
+@supports (background-clip: text) and (color: light-dark(black, white)) {
+  #totalTokens {
+    background-image: linear-gradient(110deg,
+      light-dark(#036d95, #6ee7f9),
+      light-dark(#414cc3, #8c9dff) 45%,
+      light-dark(#933491, #f3a0eb));
+    background-clip: text;
+    color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  #totalTokens { color: CanvasText; background: none; }
+}
 .token-number-reading {
   position: absolute;
   width: 1px;
@@ -4759,6 +4793,178 @@ input.tm-ui-input:focus,
 .total-cost-row .cost {
   min-width: 0;
   margin-top: 0;
+}
+/* Subscription model summary sits to the right of TOTAL TOKENS. The left
+   column keeps its natural width so the handwritten token total is never
+   truncated; the summary takes the remaining space. */
+.total-panel:has(> .subscription-summary:not(.hidden)) {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
+}
+.total-panel:has(> .subscription-summary:not(.hidden)) > .label-row,
+.total-panel:has(> .subscription-summary:not(.hidden)) > .total-number-row,
+.total-panel:has(> .subscription-summary:not(.hidden)) > .total-cost-row {
+  grid-column: 1;
+  min-width: 0;
+}
+.subscription-summary {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  flex-direction: column;
+  align-self: start;
+  gap: 1px;
+  min-width: 0;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid rgba(var(--line-rgb), 0.1);
+  color: var(--muted);
+  -webkit-app-region: no-drag;
+}
+.subscription-summary.limit-detail-tooltip-wrap {
+  position: relative;
+  display: flex;
+  width: auto;
+  height: auto;
+  flex: 0 1 auto;
+  place-items: stretch;
+}
+.subscription-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 1px;
+  line-height: 1.2;
+}
+.subscription-summary-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--readable-muted);
+  font-size: 0.5625rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subscription-summary-status {
+  flex: 0 0 auto;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(var(--overlay-rgb), 0.06);
+  color: var(--readable-muted);
+  font-size: 0.5rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.subscription-summary-status[data-tone="ai"] {
+  background: rgba(var(--accent-rgb), 0.16);
+  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+}
+.subscription-summary-status[data-tone="warn"] {
+  background: rgba(255, 179, 71, 0.14);
+  color: color-mix(in srgb, #ffb347 72%, var(--text));
+}
+.subscription-summary-refresh {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.subscription-summary-refresh:hover:not(:disabled) {
+  background: rgba(var(--overlay-rgb), 0.08);
+  color: var(--text);
+}
+.subscription-summary-refresh:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.subscription-summary-refresh:disabled { cursor: default; opacity: 0.72; }
+.subscription-summary-refresh-icon {
+  display: block;
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  -webkit-mask: url("icons/actions/refresh.svg") center / contain no-repeat;
+  mask: url("icons/actions/refresh.svg") center / contain no-repeat;
+}
+.subscription-summary-refresh.is-refreshing .subscription-summary-refresh-icon {
+  animation: subscription-summary-spin 900ms linear infinite;
+}
+@keyframes subscription-summary-spin {
+  to { transform: rotate(360deg); }
+}
+:root[data-reduce-motion="on"] .subscription-summary-refresh.is-refreshing .subscription-summary-refresh-icon {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="off"]) .subscription-summary-refresh.is-refreshing .subscription-summary-refresh-icon {
+    animation: none !important;
+  }
+}
+.subscription-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.subscription-summary-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.5625rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.subscription-summary-key {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--accent) 62%, var(--muted));
+  font-weight: 600;
+}
+.subscription-summary-model {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--readable-muted);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.subscription-summary-model.is-empty { opacity: 0.62; }
+.subscription-summary .limit-detail-tooltip {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 5px;
+  width: max-content;
+  max-width: min(270px, calc(100vw - 32px));
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 0.625rem;
+  line-height: 1.45;
+}
+.subscription-summary .limit-detail-tooltip-full {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.subscription-summary .limit-detail-tooltip-full.is-caption {
+  font-size: 0.5625rem;
+  opacity: 0.78;
+}
+@media (max-width: 280px) {
+  .subscription-summary-title { display: none; }
+}
+@media (max-height: 200px) {
+  .total-panel:has(> .subscription-summary:not(.hidden)) { display: block; }
+  .subscription-summary { display: none; }
 }
 .session-sort-toggle,
 .session-search-toggle {
@@ -5340,18 +5546,21 @@ input.tm-ui-input:focus,
   grid-template-columns: subgrid;
   row-gap: 6px;
 }
-/* The Home account rows use the same feathered hairline as the Limits page. */
-.home-module-limits:not(.home-module-limits-classic) .home-module-body {
+/* Keep the feathered hairline between the uncoloured placeholders. */
+.home-module-limits:not(.home-module-limits-classic) .home-module-body:has(> .service-brand-card) {
+  row-gap: 6px;
+}
+.home-module-limits:not(.home-module-limits-classic) .home-module-body:not(:has(> .service-brand-card)) {
   row-gap: 0;
 }
 .home-module-limits:not(.home-module-limits-classic) .home-limit-account {
   position: relative;
   padding: 9px 0 10px;
 }
-.home-module-limits:not(.home-module-limits-classic) .home-limit-account:first-child {
+.home-module-limits:not(.home-module-limits-classic) .home-limit-account:not(.service-brand-card):first-child {
   padding-top: 0;
 }
-.home-module-limits:not(.home-module-limits-classic) .home-limit-account:last-child {
+.home-module-limits:not(.home-module-limits-classic) .home-limit-account:not(.service-brand-card):last-child {
   padding-bottom: 0;
 }
 .home-module-limits:not(.home-module-limits-classic) .home-limit-account + .home-limit-account::before,
@@ -5369,6 +5578,11 @@ input.tm-ui-input:focus,
     rgba(var(--line-rgb), 0) 100%
   );
   content: '';
+}
+/* Brand cards carry their own surface; only the empty placeholders keep the
+   feathered hairline between rows. */
+.home-module-limits:not(.home-module-limits-classic) .home-limit-account + .home-limit-account:not(.is-ghost)::before {
+  content: none;
 }
 .home-limit-account-head {
   display: grid;
@@ -5411,13 +5625,31 @@ input.tm-ui-input:focus,
   grid-template-columns: 10px minmax(0, 1fr) fit-content(42%);
 }
 .home-limit-plan {
+  display: grid;
   min-width: 0;
+  justify-items: end;
+  gap: 1px;
   overflow: hidden;
   color: var(--readable-muted);
   font-size: 0.625rem;
   line-height: 1.1;
+  text-align: right;
+  white-space: nowrap;
+}
+.home-limit-plan-name,
+.home-limit-plan-expiry {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.home-limit-plan-expiry {
+  color: var(--muted);
+  font-size: 0.5625rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
 }
 .home-limit-windows,
 .home-limit-window {
@@ -7392,6 +7624,97 @@ html.is-windows .limit-live-badge {
 .limit-window-wide {
   grid-column: 1 / -1;
 }
+/* OpenCode Free: today's per-model use and the UTC-day cut-off line drawn at
+   the Console's stoppedAt timestamp (or the end of the day when none came). */
+.limit-free-models,
+.limit-free-timeline {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.limit-free-models {
+  display: grid;
+  gap: 4px;
+  margin-top: 1px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(var(--line-rgb), 0.14);
+}
+.limit-free-models-title {
+  color: var(--readable-muted);
+  font-size: 0.5625rem;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+.limit-free-model-row {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.5625rem;
+  line-height: 1.25;
+}
+.limit-free-model-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.limit-free-model-stats {
+  flex: 0 0 auto;
+  color: var(--readable-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.limit-free-empty {
+  color: var(--readable-muted);
+  font-size: 0.5625rem;
+  line-height: 1.25;
+}
+.limit-free-timeline {
+  display: grid;
+  gap: 4px;
+  margin-top: 1px;
+}
+.limit-free-track {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  background:
+    linear-gradient(to right, rgba(var(--line-rgb), 0.3), rgba(var(--line-rgb), 0.3)) 0 50% / 100% 1px no-repeat,
+    rgba(var(--overlay-rgb), 0.055);
+  box-shadow: inset 0 0 0 1px rgba(var(--line-rgb), 0.12);
+}
+.limit-free-track::before {
+  position: absolute;
+  inset: 2px 0;
+  background: repeating-linear-gradient(
+    to right,
+    rgba(var(--line-rgb), 0.24) 0 1px,
+    transparent 1px 25%
+  );
+  content: "";
+  pointer-events: none;
+}
+.limit-free-limit-line {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 100%;
+  z-index: 1;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--red);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 22%, transparent);
+  transform: translateX(-1px);
+}
+.limit-free-limit-label {
+  color: var(--red);
+  font-size: 0.5625rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
 .limit-window-text { color: var(--readable-muted); font-size: 0.625rem; }
 .limit-window-text span:first-child {
   min-width: 0;
@@ -7445,10 +7768,17 @@ html.is-windows .limit-live-badge {
   justify-content: space-between;
   gap: 8px;
 }
+.limit-reset-split > :first-child {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 .limit-detail {
+  min-width: 0;
+  overflow: hidden;
   color: var(--text);
   opacity: 0.7;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .limit-window-note {
   gap: 3px;
@@ -7913,6 +8243,44 @@ html.is-windows .limit-live-badge {
   place-items: end;
   overflow: visible;
   transform: none;
+}
+/* Plan and expiry date stack on the right edge; the hover card stays anchored
+   to the whole cell so either line reveals it. */
+.limit-plan-stack {
+  display: inline-grid;
+  min-width: 0;
+  max-width: 42%;
+  width: auto;
+  height: auto;
+  flex: 0 0 auto;
+  justify-items: end;
+  place-items: end;
+  overflow: visible;
+  white-space: nowrap;
+}
+.limit-plan-stack > .subscription-plan-trigger {
+  display: inline-grid;
+  min-width: 0;
+  max-width: 100%;
+  justify-items: end;
+  gap: 1px;
+  overflow: visible;
+  white-space: nowrap;
+}
+.limit-plan-label,
+.limit-plan-expiry {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.limit-plan-expiry {
+  color: var(--muted);
+  font-size: 0.5625rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
 }
 /* No resting decoration. The plan label appears on every limits row, and it has
    to look identical whether or not a subscription is attached to that account;
@@ -12359,6 +12727,22 @@ button.subs-row:hover .subs-row-name > span:first-child { text-decoration: under
 button.subs-row:focus-visible,
 .subs-service-head:focus-visible { outline: 2px solid rgba(var(--accent-rgb), 0.32); outline-offset: -2px; border-radius: 8px; }
 .subs-service { overflow: hidden; }
+.service-brand-card {
+  --service-card-tint: var(--service-card-brand, rgba(var(--overlay-rgb), 0.65));
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--service-card-tint) 40%, transparent),
+    color-mix(in srgb, var(--service-card-tint) 16%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--service-card-tint) 52%, transparent);
+}
+.home-module-limits .home-limit-account.service-brand-card,
+.limits-panel > .limit-row.service-brand-card {
+  padding: 9px;
+  border: 0;
+  border-radius: 9px;
+}
+.limits-panel > .limit-row.service-brand-card:focus-visible {
+  outline-offset: -2px;
+}
 .subs-service-head { padding: 10px 12px 6px; gap: 10px; }
 .subs-service-head:last-child { padding-bottom: 10px; }
 .subs-service-head .subs-row-name { font-size: 0.75rem; font-weight: 600; }
